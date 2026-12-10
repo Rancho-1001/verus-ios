@@ -138,6 +138,9 @@ enum DataExport {
             let meal: String
             let source: String
             let loggedIn: String?
+            /// Added after the first export; optional so a zip written
+            /// before it still decodes.
+            let healthIdentifier: UUID?
         }
 
         struct Measurement: Codable, Equatable {
@@ -198,7 +201,8 @@ enum DataExport {
                     kilocalories: $0.kilocalories,
                     proteinGrams: $0.proteinGrams, carbGrams: $0.carbGrams,
                     fatGrams: $0.fatGrams, meal: $0.meal.rawValue,
-                    source: $0.source.rawValue, loggedIn: $0.externalSourceName
+                    source: $0.source.rawValue, loggedIn: $0.externalSourceName,
+                    healthIdentifier: $0.healthIdentifier
                 )
             },
             measurements: measurements.sorted { $0.date < $1.date }.map {
@@ -215,6 +219,65 @@ enum DataExport {
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         return try encoder.encode(archive)
+    }
+
+    // MARK: - Reading an archive back
+
+    /// The archive's records as the app's own types.
+    ///
+    /// Anything unrecognised — a meal source or a measurement site added by
+    /// a later version — is dropped rather than guessed at, and the counts
+    /// the import reports are of what actually came across.
+    static func decode(_ data: Data) throws -> Archive {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try decoder.decode(Archive.self, from: data)
+    }
+
+    static func weighIns(from archive: Archive) -> [WeightEntry] {
+        archive.weighIns.map {
+            WeightEntry(
+                id: $0.id, date: $0.date, kilograms: $0.kilograms,
+                bodyFatPercent: $0.bodyFatPercent,
+                leanKilograms: $0.leanKilograms,
+                bodyMassIndex: $0.bodyMassIndex
+            )
+        }
+    }
+
+    static func meals(from archive: Archive) -> [FoodEntry] {
+        archive.meals.compactMap { meal in
+            guard let when = Meal(rawValue: meal.meal) else { return nil }
+            return FoodEntry(
+                id: meal.id, date: meal.date, name: meal.name,
+                kilocalories: meal.kilocalories,
+                proteinGrams: meal.proteinGrams, carbGrams: meal.carbGrams,
+                fatGrams: meal.fatGrams, meal: when,
+                source: FoodEntry.Source(rawValue: meal.source) ?? .manual,
+                healthIdentifier: meal.healthIdentifier,
+                externalSourceName: meal.loggedIn
+            )
+        }
+    }
+
+    static func measurements(from archive: Archive) -> [BodyMeasurement] {
+        archive.measurements.compactMap { measurement in
+            guard let site = MeasurementSite(rawValue: measurement.site) else { return nil }
+            return BodyMeasurement(
+                id: measurement.id, date: measurement.date,
+                site: site, centimetres: measurement.centimetres
+            )
+        }
+    }
+
+    static func photos(from archive: Archive) -> [ProgressPhoto] {
+        archive.photos.map {
+            ProgressPhoto(
+                id: $0.id, date: $0.date,
+                // Stored as "photos/<uuid>.jpg"; the app keeps bare names.
+                filename: ($0.file as NSString).lastPathComponent
+            )
+        }
     }
 
     // MARK: - The note in the folder
@@ -254,8 +317,11 @@ enum DataExport {
         with the time zone offset, so a seven-in-the-morning weigh-in still
         reads as seven in the morning wherever it is opened.
 
-        Verus does not read this folder back in yet. It is a record and a
-        safety net, not a restore point.
+        Verus reads this folder back in — Settings, Your data, Import —
+        and merges rather than replaces, so importing the same export twice
+        leaves one copy of everything. Hand it either this folder's zip or
+        the verus-export.json inside it; the zip is the one that carries the
+        photographs.
         """
     }
 }

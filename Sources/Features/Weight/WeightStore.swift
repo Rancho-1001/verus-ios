@@ -285,6 +285,15 @@ final class WeightStore {
         save()
     }
 
+    /// Replaces the weigh-ins with a merged set after an import, and
+    /// writes them straight out — a restore that is still only in memory
+    /// when the app is force-quit has restored nothing.
+    func restore(entries newEntries: [WeightEntry]) {
+        isShowingSampleEntries = false
+        entries = newEntries
+        save()
+    }
+
     /// Empties the local store. Apple Health is untouched — it is a separate
     /// record, and the next sync reads back whatever it holds.
     func deleteAll() {

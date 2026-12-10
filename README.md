@@ -139,6 +139,24 @@ be claiming custody of someone else's data. The zip comes from
 needs no dependency; its temporary file dies when the coordination block
 returns, so the copy out of it is load-bearing rather than tidy.
 
+**iOS ships a zip writer and no zip reader**, so importing meant about a
+hundred and fifty lines of the spec in `ZipReader`. The alternative was
+making somebody unzip by hand at the exact moment they are anxious about
+lost data, or taking a dependency on a zip library for the one feature that
+has to still work in five years. Sizes come from the central directory
+rather than the local headers, which is what makes a streamed archive
+readable, and an entry naming `../../somewhere` is refused before anything
+is written.
+
+**An import merges; it never replaces.** It is almost never into an empty
+app — a new phone, a reinstall, or somebody importing the same zip twice to
+be sure it worked. Identity comes first, since every exported record carries
+the UUID it was stored under, so a re-import recognises itself exactly;
+content is the fallback, for a weigh-in that came back from Apple Health by
+another road and has a new identifier but is the same morning on the scale.
+Goals are restored only into an app with no records at all: a six-month-old
+zip must not quietly reset a target that was moved last week.
+
 **Progress photographs stay on the device.** Written inside the app container,
 never to the shared photo library and never to a server — there is no upload
 path in the file to go wrong later. Each is written with
@@ -365,6 +383,8 @@ Sources/
 │   ├── DietaryImport.swift      food logged in other apps
 │   ├── GoalStanding.swift       the red/amber/green thresholds
 │   ├── DataExport.swift         CSV and JSON that outlive the app
+│   ├── ImportMerge.swift        reading an export back without duplicating
+│   ├── ZipReader.swift          the zip reader iOS does not ship
 │   ├── LiveSteps.swift          live phone count against Health's merge
 │   ├── PedometerService.swift   the phone's own counter (not HealthKit)
 │   ├── SampleWeighIn.swift      finding seeded entries by their clock

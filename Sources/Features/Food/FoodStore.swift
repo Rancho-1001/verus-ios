@@ -114,6 +114,12 @@ final class FoodStore {
         save()
     }
 
+    /// Replaces the log with a merged set after an import.
+    func restore(entries newEntries: [FoodEntry]) {
+        entries = newEntries
+        save()
+    }
+
     func delete(_ entry: FoodEntry) {
         entries.removeAll { $0.id == entry.id }
         save()

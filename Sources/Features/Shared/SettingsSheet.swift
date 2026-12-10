@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The goals the rest of the app aims at, and the handful of facts about
 /// where its numbers come from.
@@ -21,6 +22,9 @@ struct SettingsSheet: View {
 
     @State private var exportItems: [Any]?
     @State private var exportFailure: String?
+    @State private var isPickingImport = false
+    @State private var importOutcome: String?
+    @State private var importFailed = false
     @Environment(\.dismiss) private var dismiss
 
     @State private var weightText = ""
@@ -110,6 +114,14 @@ struct SettingsSheet: View {
                             .font(.footnote)
                             .foregroundStyle(.orange)
                     }
+                    Button("Import an export", systemImage: "square.and.arrow.down") {
+                        isPickingImport = true
+                    }
+                    if let importOutcome {
+                        Label(importOutcome, systemImage: importFailed ? "exclamationmark.triangle" : "checkmark.circle")
+                            .font(.footnote)
+                            .foregroundStyle(importFailed ? .orange : .secondary)
+                    }
                 } header: {
                     Text("Your data")
                 } footer: {
@@ -117,7 +129,7 @@ struct SettingsSheet: View {
                     // restored is a record rather than a safety net, and
                     // the difference matters to somebody deciding whether
                     // to rely on it.
-                    Text("A zip holding your weigh-ins, food, measurements and progress photographs — as CSV you can open in a spreadsheet and as JSON that keeps every value exactly. Activity stays in Apple Health, which exports its own. Verus cannot read an export back in yet.")
+                    Text("A zip holding your weigh-ins, food, measurements and progress photographs — as CSV you can open in a spreadsheet and as JSON that keeps every value exactly. Activity stays in Apple Health, which exports its own. Importing merges rather than replaces, so the same export read twice leaves one copy of everything.")
                 }
 
                 Section {
@@ -138,6 +150,18 @@ struct SettingsSheet: View {
                 }
             }
             .onAppear(perform: fill)
+            .fileImporter(
+                isPresented: $isPickingImport,
+                allowedContentTypes: [.zip, .json]
+            ) { result in
+                switch result {
+                case .success(let url):
+                    restore(from: url)
+                case .failure(let error):
+                    importFailed = true
+                    importOutcome = error.localizedDescription
+                }
+            }
             .sheet(isPresented: .init(
                 get: { exportItems != nil },
                 set: { if !$0 { exportItems = nil } }
@@ -182,6 +206,20 @@ struct SettingsSheet: View {
             exportItems = [zip]
         } catch {
             exportFailure = error.localizedDescription
+        }
+    }
+
+    private func restore(from url: URL) {
+        do {
+            let report = try ImportReader.restore(
+                from: url, weight: weight, activity: activity,
+                progress: progress, food: food
+            )
+            importFailed = false
+            importOutcome = ImportReader.summary(report)
+        } catch {
+            importFailed = true
+            importOutcome = error.localizedDescription
         }
     }
 

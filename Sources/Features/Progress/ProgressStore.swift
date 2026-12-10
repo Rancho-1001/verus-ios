@@ -221,6 +221,35 @@ final class ProgressStore {
         save()
     }
 
+    /// Replaces the measurements with a merged set after an import.
+    func restore(measurements newMeasurements: [BodyMeasurement]) {
+        measurements = newMeasurements
+        save()
+    }
+
+    /// Writes an imported photograph back into the photos folder and
+    /// records it.
+    ///
+    /// The bytes come from the export rather than from a `UIImage`, so this
+    /// does not downscale or re-encode: the file that was exported is the
+    /// file that lands, which keeps a restore lossless and keeps a second
+    /// round of JPEG artefacts off somebody's progress photographs.
+    @discardableResult
+    func restore(photo: ProgressPhoto, data: Data) -> Bool {
+        guard let photosDirectory else { return false }
+        let destination = photosDirectory.appendingPathComponent(photo.filename)
+        do {
+            try data.write(to: destination, options: [.atomic, .completeFileProtection])
+        } catch {
+            lastError = "Could not restore a photograph: \(error.localizedDescription)"
+            return false
+        }
+        photos.append(photo)
+        photos.sort { $0.date < $1.date }
+        save()
+        return true
+    }
+
     func delete(_ measurement: BodyMeasurement) {
         measurements.removeAll { $0.id == measurement.id }
         save()
