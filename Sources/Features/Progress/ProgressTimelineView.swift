@@ -343,6 +343,6 @@ private struct PhotoDetailSheet: View {
 #Preview {
     ProgressTimelineView(
         progress: ProgressStore(root: nil),
-        weight: WeightStore(fileURL: nil, health: nil)
+        weight: WeightStore(fileURL: nil, health: nil, seedWhenEmpty: true)
     )
 }

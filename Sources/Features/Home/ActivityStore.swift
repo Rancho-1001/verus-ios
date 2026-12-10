@@ -30,7 +30,9 @@ final class ActivityStore {
         /// A query failed outright.
         case failed(String)
 
-        var isShowingSampleData: Bool { self != .live }
+        /// Whether the screen is showing anything at all from Health.
+        /// Everything other than `.live` draws a banner saying why not.
+        var isExplained: Bool { self != .live }
     }
 
     /// Accumulates rather than replaces. The Home screen loads a month at a
@@ -67,12 +69,23 @@ final class ActivityStore {
 
     private let health: HealthKitService?
     private let sample: ActivitySource
+    private let usesSampleData: Bool
 
+    /// `usesSampleData` is off by default and on only in previews.
+    ///
+    /// It used to be on everywhere. When Health returned nothing the app
+    /// filled the calendar with invented days and labelled them — honest,
+    /// and a good demo, and completely wrong for somebody about to trust
+    /// this with a hundred and fifty days of their own. Invented data has
+    /// already contaminated one real file. An empty calendar with a line
+    /// saying why is the better answer: it is boring, and it is true.
     init(
         health: HealthKitService? = HealthKitService.isAvailable ? HealthKitService() : nil,
         sample: ActivitySource = SampleActivitySource(),
+        usesSampleData: Bool = false,
         calendar: Calendar = .current
     ) {
+        self.usesSampleData = usesSampleData
         var c = calendar
         c.firstWeekday = 2  // Monday, matching WeightStore and TrendEngine
         self.calendar = c
@@ -212,10 +225,18 @@ final class ActivityStore {
     /// say so. A calendar with nothing in it teaches the user nothing about
     /// what the app does; a calendar labelled "sample" teaches them both.
     private func loadSample(from first: Date, to last: Date, state newState: SourceState) async {
+        guard usesSampleData else {
+            // Nothing arrived, so nothing is drawn. Note what is *not* here:
+            // the days already read from Health are left alone. Clearing
+            // them was only ever needed to stop real and invented data
+            // sitting in one calendar, and with nothing invented there is
+            // nothing to separate — paging back past the start of your
+            // history should not wipe the months in front of it.
+            state = newState
+            return
+        }
         let days = (try? await sample.dailyActivity(from: first, to: last)) ?? [:]
         let sessions = try? await sample.workouts(from: first, to: last)
-        // Live and sample data must never mix: a calendar half real and half
-        // invented would be labelled one or the other and wrong either way.
         if state == .live { byDay = [:]; workouts = [] }
         merge(days, workouts: sessions)
         state = newState

@@ -533,8 +533,8 @@ struct TodayMetricSheet: View {
 #Preview {
     TodayMetricSheet(
         metric: .steps,
-        activity: ActivityStore(health: nil),
-        weight: WeightStore(fileURL: nil, health: nil),
+        activity: ActivityStore(health: nil, usesSampleData: true),
+        weight: WeightStore(fileURL: nil, health: nil, seedWhenEmpty: true),
         grid: MonthGrid.make(containing: .now, calendar: .current)
     )
 }

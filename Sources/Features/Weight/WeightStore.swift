@@ -83,7 +83,7 @@ final class WeightStore {
     init(
         fileURL: URL? = WeightStore.defaultFileURL,
         health: HealthKitService? = HealthKitService.isAvailable ? HealthKitService() : nil,
-        seedWhenEmpty: Bool = true
+        seedWhenEmpty: Bool = false
     ) {
         self.fileURL = fileURL
         self.health = health

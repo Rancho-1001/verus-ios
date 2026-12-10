@@ -192,6 +192,6 @@ struct WeighInListView: View {
 
 #Preview {
     NavigationStack {
-        WeighInListView(store: WeightStore(fileURL: nil, health: nil))
+        WeighInListView(store: WeightStore(fileURL: nil, health: nil, seedWhenEmpty: true))
     }
 }

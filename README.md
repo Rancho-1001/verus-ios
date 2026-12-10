@@ -107,9 +107,19 @@ what the app can actually know — whether it asked, and whether anything came
 back — and the UI says "either there is no data for this month, or Verus was
 not granted access", never "you denied access".
 
-**Sample data is never silent.** Any state other than `.live` draws a banner
-saying the figures on screen are not the user's own. An empty calendar teaches
-nothing about what the app does; a calendar labelled as sample teaches both.
+**Nothing is invented any more.** This used to read: sample data is never
+silent — when Health returned nothing the calendar filled itself with
+plausible days and the banner admitted it. That is a good demo and the wrong
+default for somebody about to trust the app with a hundred and fifty days of
+their own, and invented data has already contaminated one real file. The
+calendar is empty now and the banner says why it is empty, which is a smaller
+claim and a true one. `usesSampleData` is off everywhere but SwiftUI
+previews.
+
+One thing fell out of removing it. The old code cleared every day it had read
+whenever a range came back empty, to stop real and invented data sharing a
+calendar. With nothing invented there is nothing to separate — so paging back
+past the start of your history no longer wipes the months in front of it.
 
 **One internal unit per quantity.** Mass is kilograms everywhere and converted
 at the edges; tape measurements are centimetres. The one place a unit can be
@@ -364,11 +374,13 @@ Stated plainly, because a README that only lists what works is a sales page.
   "goal met" went with it, for the same reason. Both still exist as
   `GoalStanding.label`, spoken by VoiceOver where there is no colour to
   read.
-- **No watch app, no Android, no barcode scanning, no sharing.** All are
-  deliberate v2 scope.
-- **Sample data appears when Health has nothing**, clearly labelled. That is a
-  development convenience as much as a product decision, and it should be
-  revisited before any release.
+- **No watch app, no Android, no barcode scanning.** All are deliberate v2
+  scope. Sharing a month as a card is built.
+- **The build is signed with a free Apple ID, so iOS revokes it after seven
+  days.** `./scripts/install.sh` rebuilds and reinstalls in one command, and
+  prints the date the new build dies. The Developer Program ($99/year) would
+  replace this with a one-year profile and TestFlight; until then the app has
+  to be reinstalled weekly.
 
 ---
 

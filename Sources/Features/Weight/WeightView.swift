@@ -398,5 +398,8 @@ struct WeightView: View {
 }
 
 #Preview {
-    WeightView(store: WeightStore(fileURL: nil, health: nil), activity: ActivityStore(health: nil))
+    WeightView(
+        store: WeightStore(fileURL: nil, health: nil, seedWhenEmpty: true),
+        activity: ActivityStore(health: nil, usesSampleData: true)
+    )
 }

@@ -107,11 +107,11 @@ struct HomeView: View {
 
     // MARK: - Where the numbers came from
 
-    /// Shown whenever the figures on screen are not the user's own.
+    /// Shown whenever Apple Health is not supplying the figures.
     ///
-    /// The rule this enforces: sample data is never silent. An empty calendar
-    /// would teach nothing about what the app does, so the screen fills in —
-    /// and then says plainly that it has, every time, until real data arrives.
+    /// This used to introduce invented data: the calendar filled itself in
+    /// and the banner admitted it. The calendar is empty now, and the banner
+    /// says why it is empty — which is a smaller claim and a true one.
     @ViewBuilder
     private var sourceBanner: some View {
         switch activity.state {
@@ -121,18 +121,18 @@ struct HomeView: View {
         case .needsPermission:
             banner(
                 icon: "heart.text.square",
-                title: "Showing sample data",
-                detail: "Connect Apple Health and this becomes your own steps and energy.",
+                title: "Not connected to Apple Health",
+                detail: "Connect it and your steps, distance, energy and weigh-ins fill this in by themselves.",
                 action: ("Connect", { Task { await activity.requestPermission(for: grid) } })
             )
 
         case .noDataFromHealth:
             banner(
                 icon: "exclamationmark.triangle",
-                title: "Apple Health returned nothing",
+                title: "Nothing recorded this month",
                 // Deliberately not "you denied access" — HealthKit does not
                 // report denied reads, so claiming to know would be a guess.
-                detail: "Either there is no data for this month, or Verus was not granted access to read it. Settings › Health › Data Access shows which.",
+                detail: "Either Apple Health has nothing for these dates, or Verus was not granted access to read it — Health never says which. Settings › Health › Data Access shows what it is allowed.",
                 action: ("Open Settings", openSettings)
             )
 
@@ -140,7 +140,7 @@ struct HomeView: View {
             banner(
                 icon: "heart.slash",
                 title: "Apple Health is unavailable here",
-                detail: "Showing sample data so the screen still means something.",
+                detail: "This device has no Health store to read, so the calendar stays empty.",
                 action: nil
             )
 
@@ -536,8 +536,8 @@ extension Date: @retroactive Identifiable {
 
 #Preview {
     HomeView(
-        weight: WeightStore(fileURL: nil, health: nil),
-        activity: ActivityStore(health: nil),
+        weight: WeightStore(fileURL: nil, health: nil, seedWhenEmpty: true),
+        activity: ActivityStore(health: nil, usesSampleData: true),
         food: FoodStore(fileURL: nil)
     )
 }
