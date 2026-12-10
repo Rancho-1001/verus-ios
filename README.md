@@ -184,6 +184,20 @@ hours of sleep in an eight-hour night, so `SleepRollup` merges the intervals
 before adding anything up. `inBed` time is excluded: lying there is a
 different claim from sleeping, and not one the user made.
 
+**Today's steps come from two instruments, and the larger wins.** Apple
+Health holds the merged truth across watch and phone, but batches the
+current day's writes, so it can sit minutes behind your legs. `CMPedometer`
+reads the phone's motion coprocessor live — and has never heard of the
+watch. Neither is simply better: phone in pocket and watch on the charger,
+the pedometer is ahead; watch on the wrist and phone on the desk, Health is
+ahead by every step the phone missed. `LiveSteps` takes whichever is
+reporting more, which cannot invent a figure (both are measurements, and the
+answer is always one of them) and cannot lose the watch's steps. A live
+count with no Health reading behind it draws nothing: reporting the rest of
+that day would mean claiming zero energy and zero distance on no evidence.
+It is also the one thing in the app that does not come through Health, which
+is why it needs its own Motion & Fitness permission.
+
 **Steps add up; a heart rate does not.** Resting heart rate and HRV go
 through `.discreteAverage` rather than `.cumulativeSum` — summing six resting
 heart rate samples reports a pulse of 350. Neither one, nor sleep, counts
@@ -337,6 +351,8 @@ Sources/
 │   ├── SleepRollup.swift        nights, merged across sources
 │   ├── DietaryImport.swift      food logged in other apps
 │   ├── GoalStanding.swift       the red/amber/green thresholds
+│   ├── LiveSteps.swift          live phone count against Health's merge
+│   ├── PedometerService.swift   the phone's own counter (not HealthKit)
 │   ├── SampleWeighIn.swift      finding seeded entries by their clock
 │   ├── WeighInSession.swift     one step onto the scale, many records
 │   └── HealthKitService.swift   the only file that imports HealthKit

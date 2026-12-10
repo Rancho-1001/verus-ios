@@ -70,6 +70,12 @@ final class ActivityStore {
     private let health: HealthKitService?
     private let sample: ActivitySource
     private let usesSampleData: Bool
+    private let pedometer: PedometerService?
+
+    /// Steps the phone itself has counted since midnight, updated as you
+    /// walk. Nil until the first reading, and on anything without a motion
+    /// coprocessor. What gets *shown* is decided by `LiveSteps`.
+    private(set) var livePhoneStepsToday: Int?
 
     /// `usesSampleData` is off by default and on only in previews.
     ///
@@ -83,9 +89,11 @@ final class ActivityStore {
         health: HealthKitService? = HealthKitService.isAvailable ? HealthKitService() : nil,
         sample: ActivitySource = SampleActivitySource(),
         usesSampleData: Bool = false,
+        pedometer: PedometerService? = PedometerService.isAvailable ? PedometerService() : nil,
         calendar: Calendar = .current
     ) {
         self.usesSampleData = usesSampleData
+        self.pedometer = pedometer
         var c = calendar
         c.firstWeekday = 2  // Monday, matching WeightStore and TrendEngine
         self.calendar = c
@@ -101,10 +109,35 @@ final class ActivityStore {
     }
 
     func activity(on day: Date) -> DailyActivity? {
-        byDay[calendar.startOfDay(for: day)]
+        let key = calendar.startOfDay(for: day)
+        let reading = byDay[key]
+        // Only today can have a live count, and only today gets merged — a
+        // finished day is whatever Health settled on.
+        guard key == calendar.startOfDay(for: .now) else { return reading }
+        return LiveSteps.merge(reading: reading, livePhoneSteps: livePhoneStepsToday)
     }
 
     var today: DailyActivity? { activity(on: .now) }
+
+    // MARK: - The phone's own counter
+
+    /// Begins live step updates, and takes one reading immediately so the
+    /// number is right before the first step is taken.
+    func startLiveSteps() {
+        guard let pedometer else { return }
+        Task { [weak self, calendar] in
+            if let steps = await pedometer.stepsToday(calendar: calendar) {
+                self?.livePhoneStepsToday = steps
+            }
+        }
+        pedometer.startUpdates(calendar: calendar) { [weak self] steps in
+            Task { @MainActor in self?.livePhoneStepsToday = steps }
+        }
+    }
+
+    func stopLiveSteps() {
+        pedometer?.stopUpdates()
+    }
 
     // MARK: - Permission
 

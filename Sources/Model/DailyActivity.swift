@@ -63,6 +63,24 @@ struct DailyActivity: Identifiable, Hashable, Sendable {
         self.sleepHours = sleepHours
     }
 
+    /// The same day with a different step count — used when the phone's
+    /// live counter is ahead of what Health has filed. Everything else is
+    /// kept, because only the steps were measured twice.
+    func withSteps(_ steps: Int) -> DailyActivity {
+        DailyActivity(
+            day: day,
+            steps: steps,
+            activeKilocalories: activeKilocalories,
+            restingKilocalories: restingKilocalories,
+            distanceMeters: distanceMeters,
+            exerciseMinutes: exerciseMinutes,
+            flightsClimbed: flightsClimbed,
+            restingHeartRate: restingHeartRate,
+            heartRateVariabilityMilliseconds: heartRateVariabilityMilliseconds,
+            sleepHours: sleepHours
+        )
+    }
+
     /// True when anything beyond movement arrived for this day — what decides
     /// whether a "Rest" section is worth drawing at all.
     var hasRestData: Bool {

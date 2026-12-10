@@ -63,6 +63,11 @@ struct HomeView: View {
             // tab to be opened: the trend on this screen and the week column
             // in the calendar are both built from them.
             .task { await weight.syncFromHealth() }
+            // The phone's own counter, live. Running only while Home is on
+            // screen: a step counter left updating behind a tab the user is
+            // not looking at is battery spent on nothing.
+            .onAppear { activity.startLiveSteps() }
+            .onDisappear { activity.stopLiveSteps() }
             .sheet(item: $selectedDay) { day in
                 DayDetailSheet(day: day, activity: activity, weight: weight, food: food)
             }
