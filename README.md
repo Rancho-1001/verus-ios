@@ -126,6 +126,19 @@ at the edges; tape measurements are centimetres. The one place a unit can be
 confused is the boundary, and the way to make that impossible is to have
 exactly one internal unit.
 
+**An export is the difference between data you have and data you merely
+hold.** Everything lives in the app's container, which an iPhone backup
+includes and nothing else does — fine until the phone is lost between
+backups or the app is deleted. Settings › Your data writes a zip: CSV that
+opens in a spreadsheet, JSON that keeps every value and identifier exactly,
+the photographs themselves, and a README explaining the folder to whoever
+opens it in five years. Activity is deliberately absent — steps, energy,
+sleep and workouts are Apple Health's records, and copying them here would
+be claiming custody of someone else's data. The zip comes from
+`NSFileCoordinator` with `.forUploading`, the only archiver on iOS that
+needs no dependency; its temporary file dies when the coordination block
+returns, so the copy out of it is load-bearing rather than tidy.
+
 **Progress photographs stay on the device.** Written inside the app container,
 never to the shared photo library and never to a server — there is no upload
 path in the file to go wrong later. Each is written with
@@ -351,6 +364,7 @@ Sources/
 │   ├── SleepRollup.swift        nights, merged across sources
 │   ├── DietaryImport.swift      food logged in other apps
 │   ├── GoalStanding.swift       the red/amber/green thresholds
+│   ├── DataExport.swift         CSV and JSON that outlive the app
 │   ├── LiveSteps.swift          live phone count against Health's merge
 │   ├── PedometerService.swift   the phone's own counter (not HealthKit)
 │   ├── SampleWeighIn.swift      finding seeded entries by their clock

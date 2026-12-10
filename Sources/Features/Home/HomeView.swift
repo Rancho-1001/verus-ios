@@ -9,6 +9,7 @@ struct HomeView: View {
     @Bindable var weight: WeightStore
     @Bindable var activity: ActivityStore
     @Bindable var food: FoodStore
+    @Bindable var progress: ProgressStore
 
     @State private var monthAnchor: Date = .now
     @State private var selectedDay: Date?
@@ -47,7 +48,9 @@ struct HomeView: View {
             // line because they are in the same `HStack`.
             .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $isShowingSettings) {
-                SettingsSheet(weight: weight, activity: activity)
+                SettingsSheet(
+                    weight: weight, activity: activity, progress: progress, food: food
+                )
             }
             .sheet(isPresented: .init(
                 get: { shareItems != nil },
@@ -543,6 +546,7 @@ extension Date: @retroactive Identifiable {
     HomeView(
         weight: WeightStore(fileURL: nil, health: nil, seedWhenEmpty: true),
         activity: ActivityStore(health: nil, usesSampleData: true),
-        food: FoodStore(fileURL: nil)
+        food: FoodStore(fileURL: nil),
+        progress: ProgressStore(root: nil)
     )
 }

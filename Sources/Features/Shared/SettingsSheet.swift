@@ -16,6 +16,11 @@ import SwiftUI
 struct SettingsSheet: View {
     @Bindable var weight: WeightStore
     @Bindable var activity: ActivityStore
+    @Bindable var progress: ProgressStore
+    @Bindable var food: FoodStore
+
+    @State private var exportItems: [Any]?
+    @State private var exportFailure: String?
     @Environment(\.dismiss) private var dismiss
 
     @State private var weightText = ""
@@ -97,6 +102,25 @@ struct SettingsSheet: View {
                 }
 
                 Section {
+                    Button("Export everything", systemImage: "square.and.arrow.up") {
+                        export()
+                    }
+                    if let exportFailure {
+                        Label(exportFailure, systemImage: "exclamationmark.triangle")
+                            .font(.footnote)
+                            .foregroundStyle(.orange)
+                    }
+                } header: {
+                    Text("Your data")
+                } footer: {
+                    // Said plainly, because an export that cannot be
+                    // restored is a record rather than a safety net, and
+                    // the difference matters to somebody deciding whether
+                    // to rely on it.
+                    Text("A zip holding your weigh-ins, food, measurements and progress photographs — as CSV you can open in a spreadsheet and as JSON that keeps every value exactly. Activity stays in Apple Health, which exports its own. Verus cannot read an export back in yet.")
+                }
+
+                Section {
                     LabeledContent("Version", value: Self.version)
                     LabeledContent("Made by", value: "Nyansapo Labs")
                 } footer: {
@@ -114,6 +138,14 @@ struct SettingsSheet: View {
                 }
             }
             .onAppear(perform: fill)
+            .sheet(isPresented: .init(
+                get: { exportItems != nil },
+                set: { if !$0 { exportItems = nil } }
+            )) {
+                if let exportItems {
+                    ShareSheet(items: exportItems)
+                }
+            }
         }
     }
 
@@ -134,6 +166,23 @@ struct SettingsSheet: View {
         let short = bundle.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—"
         let build = bundle.infoDictionary?["CFBundleVersion"] as? String ?? "—"
         return "\(short) (\(build))"
+    }
+
+    /// Builds the archive and hands it to the share sheet.
+    ///
+    /// Synchronous on purpose: it is a few hundred kilobytes of text plus a
+    /// file copy per photograph, and a progress spinner for something that
+    /// finishes before the sheet animates would be theatre.
+    private func export() {
+        exportFailure = nil
+        do {
+            let zip = try ExportWriter.makeArchive(
+                weight: weight, activity: activity, progress: progress, food: food
+            )
+            exportItems = [zip]
+        } catch {
+            exportFailure = error.localizedDescription
+        }
     }
 
     private func openSettings() {

@@ -29,7 +29,7 @@ struct RootView: View {
     var body: some View {
         TabView {
             Tab("Home", systemImage: "square.grid.3x3") {
-                HomeView(weight: weight, activity: activity, food: food)
+                HomeView(weight: weight, activity: activity, food: food, progress: progress)
             }
             Tab("Activity", systemImage: "figure.walk") {
                 ActivityView(activity: activity)
@@ -38,7 +38,7 @@ struct RootView: View {
                 FoodView(food: food, activity: activity, weight: weight)
             }
             Tab("Weight", systemImage: "scalemass") {
-                WeightView(store: weight, activity: activity)
+                WeightView(store: weight, activity: activity, progress: progress, food: food)
             }
             Tab("Progress", systemImage: "photo.on.rectangle.angled") {
                 ProgressTimelineView(progress: progress, weight: weight)

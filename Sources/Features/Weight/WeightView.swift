@@ -10,6 +10,8 @@ import SwiftUI
 struct WeightView: View {
     @Bindable var store: WeightStore
     @Bindable var activity: ActivityStore
+    @Bindable var progress: ProgressStore
+    @Bindable var food: FoodStore
     @State private var entryText = ""
     @State private var bodyFatText = ""
     @State private var isEditingGoals = false
@@ -38,7 +40,9 @@ struct WeightView: View {
                 }
             }
             .sheet(isPresented: $isEditingGoals) {
-                SettingsSheet(weight: store, activity: activity)
+                SettingsSheet(
+                    weight: store, activity: activity, progress: progress, food: food
+                )
             }
         }
     }
@@ -400,6 +404,8 @@ struct WeightView: View {
 #Preview {
     WeightView(
         store: WeightStore(fileURL: nil, health: nil, seedWhenEmpty: true),
-        activity: ActivityStore(health: nil, usesSampleData: true)
+        activity: ActivityStore(health: nil, usesSampleData: true),
+        progress: ProgressStore(root: nil),
+        food: FoodStore(fileURL: nil)
     )
 }
