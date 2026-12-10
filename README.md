@@ -405,13 +405,16 @@ is previewable on a machine with no Health permissions.
 
 Stated plainly, because a README that only lists what works is a sales page.
 
-- **Photo food logging is not built.** It is gated on a spike: photograph
-  real meals, weigh them, run them through a vision model, compare estimate to
-  truth. If estimates are too far off on real food to be useful with
-  correction, the product changes shape. The Food screen says this on its own
-  empty state rather than hiding the gap, and the `FoodEntry.Source` enum
+- **Photo food logging is not built**, and whether it ever should be is an
+  open empirical question. `spike/photo-calories/` is the instrument for
+  answering it: photograph real meals, weigh them, run them past a vision
+  model, compare estimate to truth. Its decision rule — including the two
+  disqualifiers, systematic undercounting and run-to-run variance — was
+  written down before any data was collected, so the result cannot be argued
+  into whatever is convenient afterwards. The Food screen says the gap exists
+  on its own empty state rather than hiding it, and `FoodEntry.Source`
   already carries a `photoEstimate` case so the storage format will not have
-  to change when it lands.
+  to change if it lands.
 - **The weight write to HealthKit is unverified.** The read path and the
   permission flow are confirmed on a device, body composition included;
   proving a write lands still needs a weigh-in typed into Verus and then found

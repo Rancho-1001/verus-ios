@@ -1,0 +1,4 @@
+# Photographs of your food and what the model said about them stay local.
+photos/*
+!photos/.gitkeep
+estimates.csv
