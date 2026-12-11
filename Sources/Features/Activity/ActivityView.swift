@@ -40,11 +40,6 @@ struct ActivityView: View {
         activity.periods(unit)
     }
 
-    private func isSelected(_ bar: ActivityPeriod) -> Bool {
-        guard let selectedPeriod else { return false }
-        return calendar.isDate(bar.start, inSameDayAs: selectedPeriod.start)
-    }
-
     /// The bar that is picked out: the one tapped, or — when nothing has
     /// been tapped, or the tapped one is not in this length's bars — the
     /// period we are standing in, or failing that the latest one.
@@ -216,6 +211,19 @@ struct ActivityView: View {
                     .frame(maxWidth: .infinity, minHeight: 180)
                     .background(Color.card, in: .rect(cornerRadius: 16))
             } else {
+                // Worked out once for the whole chart, not once per bar.
+                //
+                // Every bar used to ask `selectedPeriod` whether it was the
+                // chosen one, and `selectedPeriod` answered by scanning the
+                // bars — a `Calendar` date comparison apiece — so a render
+                // of five years of weeks ran that scan 524 times over. It
+                // cost 225ms a render, and `withAnimation` re-runs the body
+                // on every frame of the animation: tapping a bar left the
+                // *old* one lit for seconds before the new one caught up.
+                //
+                // The chosen period is itself one of these bars, so once it
+                // is in hand, "is this it?" is `==` on two dates.
+                let chosen = selectedPeriod?.start
                 Chart {
                     ForEach(bars) { bar in
                         BarMark(
@@ -234,7 +242,7 @@ struct ActivityView: View {
                         // want from a week you have singled out is what it
                         // came to — 79k, not 12k a day.
                         .annotation(position: .top, alignment: .center, spacing: 4) {
-                            if isSelected(bar) {
+                            if bar.start == chosen {
                                 Text(MonthCalendarView.abbreviated(bar.totalSteps))
                                     .font(.system(size: 11, weight: .bold))
                                     .foregroundStyle(barColour(bar))
@@ -259,7 +267,7 @@ struct ActivityView: View {
                         // beside finished ones it reads as a collapse.
                         .foregroundStyle(
                             barColour(bar).opacity(
-                                isSelected(bar) ? 1
+                                bar.start == chosen ? 1
                                     : (bar.isFinished(calendar: calendar) ? 0.4 : 0.25)
                             )
                         )
