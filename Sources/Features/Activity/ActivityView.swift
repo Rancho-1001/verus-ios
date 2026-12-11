@@ -4,9 +4,12 @@ import SwiftUI
 /// Activity: am I moving as much as I think I am, week over week?
 ///
 /// That question is the concept's own wording for this screen, and it decides
-/// the hierarchy. The headline is a *weekly average*, not today's count —
-/// today is already on Home, and a single day cannot answer a question about
-/// weeks. The chart underneath is one bar per week for the same reason.
+/// the hierarchy. The chart answers it directly — one bar per period, and the
+/// bar you pick out states its total — so there is no headline figure above
+/// it. There was one, a daily average for the period in progress, and it was
+/// the chart's own first bar read out in words. Today's count is on Home,
+/// where a single day belongs; a single day cannot answer a question about
+/// weeks.
 struct ActivityView: View {
     @Bindable var activity: ActivityStore
 
@@ -48,7 +51,7 @@ struct ActivityView: View {
                     }
                     .pickerStyle(.segmented)
 
-                    headline
+                    changeLine
                     streaks
                     weeklyChart
                     workoutHistory
@@ -74,23 +77,7 @@ struct ActivityView: View {
         }
     }
 
-    // MARK: - Headline
-
-    private var headline: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(current.map { HomeView.grouped($0.averageSteps) } ?? "—")
-                    .font(.system(size: 52, weight: .semibold, design: .rounded))
-                    .contentTransition(.numericText())
-                Text("steps")
-                    .font(.title3.weight(.medium))
-                    .foregroundStyle(.secondary)
-            }
-
-            changeLine
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
+    // MARK: - Comparison
 
     /// The comparison, and nothing when there isn't one.
     ///
