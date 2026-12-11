@@ -45,6 +45,11 @@ struct RootView: View {
             }
         }
         .goalCelebration(activity)
+        // Started here rather than when Activity is first opened, so the
+        // chart is usually ready before anybody asks for it. At background
+        // priority because nothing on this screen is waiting for it, and
+        // joined rather than repeated if Activity opens mid-read.
+        .task(priority: .background) { await activity.loadHistory() }
         .preferredColorScheme(appearance.colorScheme)
     }
 }

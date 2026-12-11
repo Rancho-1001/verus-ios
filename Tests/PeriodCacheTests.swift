@@ -49,7 +49,7 @@ struct PeriodCacheTests {
         let store = await store()
         let short = store.periods(.week).count
 
-        await store.load(for: .year)
+        await store.loadHistory()
         let long = store.periods(.week).count
 
         #expect(long > short)

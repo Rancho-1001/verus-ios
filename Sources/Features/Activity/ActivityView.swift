@@ -19,15 +19,17 @@ struct ActivityView: View {
     @State private var selectedStart: Date?
     /// Where the chart was last tapped, before it is matched to a bar.
     @State private var tappedX: Date?
-    /// Lengths whose full history has been read since the screen appeared.
+    /// Whether the full history has been read.
     ///
-    /// Until then the store holds only the few weeks Home asked for, and
+    /// Until it has, the store holds only the few weeks Home asked for, and
     /// the chart drew those for a second or two — two bars, nothing
     /// selected, streaks that were about to change — before jumping to
     /// the real thing. A loading state is honest; a wrong chart is not.
-    @State private var loadedUnits: Set<PeriodUnit> = []
-
-    private var isLoaded: Bool { loadedUnits.contains(unit) }
+    ///
+    /// One flag rather than one per length: the read is the same five years
+    /// whichever way the bars are grouped, so once it has happened, Month
+    /// and Year have everything they need and open with no wait at all.
+    private var isLoaded: Bool { activity.hasHistory }
 
     private var calendar: Calendar { activity.calendar }
 
@@ -88,18 +90,17 @@ struct ActivityView: View {
             }
             .background(Color(.systemGroupedBackground))
             .navigationTitle("Activity")
-            // Re-reads when the length changes: a year of months needs
-            // more history than a quarter of weeks, and asking for a decade
-            // up front would be the largest read in the app running at
-            // launch for a screen nobody has opened.
-            .task(id: unit) {
+            // One read, not one per length. It is usually finished before
+            // this screen is ever opened — the app starts it in the
+            // background at launch — and this waits on that same read
+            // rather than beginning a second one.
+            .task { await activity.loadHistory() }
+            .task { await activity.loadEarliestDate() }
+            .onChange(of: unit) {
                 // A new length starts from the period we are standing in;
                 // `selectedPeriod` falls back to it once this is cleared.
                 selectedStart = nil
-                await activity.load(for: unit)
-                loadedUnits.insert(unit)
             }
-            .task { await activity.loadEarliestDate() }
         }
     }
 

@@ -419,23 +419,55 @@ final class ActivityStore {
     /// A year of months is one statistics query per type, not 365 — but it
     /// is still the largest read the screen makes, which is why it happens
     /// when the unit is chosen rather than at launch.
-    func load(for unit: PeriodUnit) async {
-        let now = Date.now
-        // Enough to scroll through rather than enough to fill one screen:
-        // the chart shows every period recorded and the user pans back
-        // through them. Five years is the cap, because beyond that the read
-        // costs more than the scrolling is worth — and it stops at the
-        // first year Health has anything for anyway.
-        guard var first = calendar.date(byAdding: .year, value: -5, to: now) else { return }
-        // Nothing exists before the first year Health has anything for, so
-        // do not go asking for it.
-        if let earliest = earliestDataYear,
-           let floor = calendar.date(from: DateComponents(year: earliest, month: 1, day: 1)),
-           floor > first {
-            first = floor
+    /// The history the Activity chart draws from. Read once, then held.
+    ///
+    /// This used to take the length — week, month or year — as an argument,
+    /// and the Activity screen called it again on every switch between
+    /// them. The argument was never used: the range below is five years
+    /// whichever way the bars are grouped, so the same read ran three
+    /// times, each one behind its own spinner. Opening Activity and
+    /// touching all three lengths cost about two seconds apiece on a
+    /// phone, for one read's worth of data.
+    ///
+    /// Calls that arrive while a read is in flight wait on that read
+    /// rather than starting another, so the screen asking for it and the
+    /// prefetch at launch cannot race into doing it twice.
+    func loadHistory() async {
+        if hasHistory { return }
+        if let historyRead {
+            await historyRead.value
+            return
         }
-        await load(from: first, to: now)
+        let read = Task { @MainActor in
+            let now = Date.now
+            // Enough to scroll through rather than enough to fill one
+            // screen: the chart shows every period recorded and the user
+            // pans back through them. Five years is the cap, because beyond
+            // that the read costs more than the scrolling is worth — and it
+            // stops at the first year Health has anything for anyway.
+            guard var first = calendar.date(byAdding: .year, value: -5, to: now) else { return }
+            // Nothing exists before the first year Health has anything for,
+            // so do not go asking for it.
+            if let earliest = earliestDataYear,
+               let floor = calendar.date(from: DateComponents(year: earliest, month: 1, day: 1)),
+               floor > first {
+                first = floor
+            }
+            await load(from: first, to: now)
+        }
+        historyRead = read
+        await read.value
+        hasHistory = true
+        historyRead = nil
     }
+
+    /// True once the five-year read has finished, so the chart can be drawn
+    /// rather than a placeholder.
+    private(set) var hasHistory = false
+
+    /// Not observed: it is bookkeeping for joining a read already running,
+    /// and nothing on screen is decided by it.
+    @ObservationIgnored private var historyRead: Task<Void, Never>?
 
     var weekOverWeekChange: Double? {
         ActivityRollup.weekOverWeekChange(weeks)
