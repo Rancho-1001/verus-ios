@@ -288,16 +288,50 @@ final class ActivityStore {
 
     // MARK: - Rollups
 
+    /// Every day read from Health, with today's live phone count folded in.
+    ///
+    /// The rollups used to read `byDay` straight, which skipped the merge in
+    /// `activity(on:)` — so Home's tile could tick up live while the weekly
+    /// average beneath it was still working from a Health figure minutes
+    /// behind. Two screens disagreeing about today is the kind of small
+    /// wrongness nobody reports and everybody notices.
+    private var merged: [Date: DailyActivity] {
+        let today = calendar.startOfDay(for: .now)
+        guard let reading = activity(on: today) else { return byDay }
+        var copy = byDay
+        copy[today] = reading
+        return copy
+    }
+
     var weeks: [ActivityWeek] {
-        ActivityRollup.weeks(from: byDay, goal: dailyStepGoal, calendar: calendar)
+        ActivityRollup.weeks(from: merged, goal: dailyStepGoal, calendar: calendar)
     }
 
     var currentStreak: Int {
-        ActivityRollup.currentStreak(from: byDay, goal: dailyStepGoal, asOf: .now, calendar: calendar)
+        ActivityRollup.currentStreak(from: merged, goal: dailyStepGoal, asOf: .now, calendar: calendar)
     }
 
     var longestStreak: Int {
-        ActivityRollup.longestStreak(from: byDay, goal: dailyStepGoal, calendar: calendar)
+        ActivityRollup.longestStreak(from: merged, goal: dailyStepGoal, calendar: calendar)
+    }
+
+    /// The days of one week that have a reading, oldest first.
+    func days(in week: ActivityWeek) -> [(date: Date, reading: DailyActivity?)] {
+        (0..<7).compactMap { offset in
+            guard let date = calendar.date(byAdding: .day, value: offset, to: week.start) else {
+                return nil
+            }
+            // A day that has not happened is not a gap in the record.
+            guard date <= calendar.startOfDay(for: .now) else { return nil }
+            return (date: date, reading: activity(on: date))
+        }
+    }
+
+    func workouts(in week: ActivityWeek) -> [Workout] {
+        guard let end = calendar.date(byAdding: .day, value: 7, to: week.start) else { return [] }
+        return workouts
+            .filter { $0.start >= week.start && $0.start < end }
+            .sorted { $0.start > $1.start }
     }
 
     var weekOverWeekChange: Double? {

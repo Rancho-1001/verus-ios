@@ -10,6 +10,8 @@ import SwiftUI
 struct ActivityView: View {
     @Bindable var activity: ActivityStore
 
+    @State private var selectedWeek: ActivityWeek?
+
     private var calendar: Calendar { activity.calendar }
 
     /// Twelve weeks is a quarter: long enough to show a season changing,
@@ -32,6 +34,9 @@ struct ActivityView: View {
             .background(Color(.systemGroupedBackground))
             .navigationTitle("Activity")
             .task { await activity.loadRecent() }
+            .sheet(item: $selectedWeek) { week in
+                WeekDetailSheet(week: week, activity: activity)
+            }
         }
     }
 
@@ -53,7 +58,20 @@ struct ActivityView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var thisWeek: ActivityWeek? { activity.weeks.last }
+    /// The week we are standing in — not merely the most recent week that
+    /// happens to have data.
+    ///
+    /// `weeks.last` was the old answer, and it quietly served a fortnight-old
+    /// average whenever a week passed with no readings: Health access broken,
+    /// phone off, the app revoked. That was survivable while the words "This
+    /// week, per day" sat above the number. With the label gone the number
+    /// has to mean one thing, so a week with nothing in it now shows a dash.
+    private var thisWeek: ActivityWeek? {
+        guard let start = calendar.dateInterval(of: .weekOfYear, for: .now)?.start else {
+            return nil
+        }
+        return activity.weeks.first { calendar.isDate($0.start, inSameDayAs: start) }
+    }
 
     /// The comparison, and nothing when there isn't one.
     ///
@@ -150,7 +168,7 @@ struct ActivityView: View {
                         // as a collapse rather than as a week in progress.
                         .foregroundStyle(
                             barColour(week).opacity(
-                                week.isFinished(calendar: calendar) ? 1 : 0.4
+                                week.isFinished(calendar: calendar) ? 1 : 0.55
                             )
                         )
                     }
@@ -172,9 +190,33 @@ struct ActivityView: View {
                     }
                 }
                 .frame(height: 190)
+                // Tapping a bar opens that week. Charts have no buttons, so
+                // the tap is caught over the plot area and turned back into
+                // a date through the proxy, then matched to the nearest week
+                // — nearest rather than exact, because a thumb lands between
+                // bars as often as on one.
+                .chartOverlay { proxy in
+                    GeometryReader { geometry in
+                        Rectangle()
+                            .fill(.clear)
+                            .contentShape(.rect)
+                            .onTapGesture { location in
+                                selectWeek(at: location, proxy: proxy, geometry: geometry)
+                            }
+                    }
+                }
                 .padding(14)
                 .background(Color.card, in: .rect(cornerRadius: 16))
             }
+        }
+    }
+
+    private func selectWeek(at location: CGPoint, proxy: ChartProxy, geometry: GeometryProxy) {
+        guard let plotFrame = proxy.plotFrame else { return }
+        let x = location.x - geometry[plotFrame].origin.x
+        guard let tapped: Date = proxy.value(atX: x) else { return }
+        selectedWeek = chartWeeks.min {
+            abs($0.start.timeIntervalSince(tapped)) < abs($1.start.timeIntervalSince(tapped))
         }
     }
 
