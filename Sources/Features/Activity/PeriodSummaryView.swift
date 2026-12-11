@@ -1,24 +1,18 @@
 import SwiftUI
 
-/// One week, month or year, in full.
+/// The selected week, month or year, summed up in place under the chart.
 ///
-/// The bar chart answers "is this one better than the last" and nothing
-/// else — a bar is one number standing in for seven days, or thirty, or
-/// three hundred. This is where those are, because the useful question
-/// after seeing a short bar is which parts of it were short, and a chart
-/// cannot answer that without becoming a worse chart.
+/// This was a sheet that opened on every bar tap. Everything it showed —
+/// totals, best day, the period day by day (or month by month for a year)
+/// and its workouts — now sits on the Activity screen itself, in place of
+/// the old four-week workout list, and follows whichever bar is picked out.
+/// No pop-up to open and dismiss.
 ///
-/// The layout follows a reference the user brought: totals and averages
-/// paired in a grid, the best day given its own card, the range stated in
-/// full. One departure from it — the cards are tinted by the week's own
-/// band rather than always green, because this app already means something
-/// specific by green and a green card above an amber week would be the
-/// screen contradicting itself.
-struct PeriodDetailSheet: View {
+/// The cards are tinted by the period's own band rather than always green,
+/// because this app already means something specific by green.
+struct PeriodSummaryView: View {
     let period: ActivityPeriod
     let activity: ActivityStore
-
-    @Environment(\.dismiss) private var dismiss
 
     private var calendar: Calendar { activity.calendar }
     private var days: [(date: Date, reading: DailyActivity?)] { activity.days(in: period) }
@@ -29,27 +23,14 @@ struct PeriodDetailSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    summaryCard
-                    if let best = activity.bestDay(in: period) {
-                        bestDayCard(best)
-                    }
-                    breakdown
-                    if !workouts.isEmpty {
-                        workoutCard
-                    }
-                }
-                .padding(20)
+        VStack(alignment: .leading, spacing: 16) {
+            summaryCard
+            if let best = activity.bestDay(in: period) {
+                bestDayCard(best)
             }
-            .background(Color(.systemGroupedBackground))
-            .navigationTitle(period.unit.label)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
-                }
+            breakdown
+            if !workouts.isEmpty {
+                workoutCard
             }
         }
     }

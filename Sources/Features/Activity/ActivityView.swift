@@ -14,7 +14,6 @@ struct ActivityView: View {
     @Bindable var activity: ActivityStore
 
     @State private var unit: PeriodUnit = .week
-    @State private var selectedPeriod: ActivityPeriod?
     /// Which bar is picked out in the chart. Survives the sheet being
     /// dismissed, so the chart still shows what you were looking at.
     @State private var selectedStart: Date?
@@ -54,7 +53,7 @@ struct ActivityView: View {
                     changeLine
                     streaks
                     weeklyChart
-                    workoutHistory
+                    selectedSummary
                 }
                 .padding(20)
             }
@@ -71,9 +70,6 @@ struct ActivityView: View {
                 selectedStart = activity.currentPeriod(unit)?.start ?? bars.last?.start
             }
             .task { await activity.loadEarliestDate() }
-            .sheet(item: $selectedPeriod) { period in
-                PeriodDetailSheet(period: period, activity: activity)
-            }
         }
     }
 
@@ -248,8 +244,7 @@ struct ActivityView: View {
                 .frame(height: 260)
                 .onChange(of: tappedX) { _, value in
                     guard let value, let bar = nearestBar(to: value) else { return }
-                    selectedStart = bar.start
-                    selectedPeriod = bar
+                    withAnimation(.snappy) { selectedStart = bar.start }
                 }
                 // Selection through the chart's own API rather than a
                 // transparent rectangle laid over the plot. The rectangle
@@ -316,80 +311,24 @@ struct ActivityView: View {
         ).color
     }
 
-    // MARK: - Workouts
+    // MARK: - Summary
 
-    private var recentWorkouts: [Workout] {
-        guard let cutoff = calendar.date(byAdding: .day, value: -28, to: .now) else { return [] }
-        return activity.workouts(onOrAfter: cutoff)
+    /// The bar that is picked out, summed up right here. Tapping another
+    /// bar swaps it; nothing opens.
+    private var selectedPeriod: ActivityPeriod? {
+        bars.first(where: isSelected)
     }
 
     @ViewBuilder
-    private var workoutHistory: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Workouts").font(.headline)
-                Spacer()
-                Text("last 4 weeks")
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
-            }
-
-            if recentWorkouts.isEmpty {
-                Text("Nothing logged in the last four weeks. Workouts recorded on your phone or watch appear here on their own.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(16)
-                    .background(Color.card, in: .rect(cornerRadius: 16))
-            } else {
-                VStack(spacing: 0) {
-                    ForEach(Array(recentWorkouts.prefix(12).enumerated()), id: \.element.id) { index, workout in
-                        workoutRow(workout)
-                        if index < min(recentWorkouts.count, 12) - 1 {
-                            Divider().padding(.leading, 52)
-                        }
-                    }
-                }
-                .background(Color.card, in: .rect(cornerRadius: 16))
+    private var selectedSummary: some View {
+        if let period = selectedPeriod {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Summary").font(.headline)
+                PeriodSummaryView(period: period, activity: activity)
+                    .id(period.id)
+                    .transition(.opacity)
             }
         }
-    }
-
-    private func workoutRow(_ workout: Workout) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: workout.symbol)
-                .font(.system(size: 15))
-                .foregroundStyle(Color.accentColor)
-                .frame(width: 26)
-
-            VStack(alignment: .leading, spacing: 1) {
-                Text(workout.kind).font(.subheadline.weight(.medium))
-                Text(workout.start, format: .dateTime.weekday(.abbreviated).day().month(.abbreviated))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            Spacer()
-
-            VStack(alignment: .trailing, spacing: 1) {
-                Text(workout.durationText)
-                    .font(.subheadline.weight(.medium))
-                    .monospacedDigit()
-                HStack(spacing: 5) {
-                    if let miles = workout.miles, miles >= 0.1 {
-                        Text("\(miles, format: .number.precision(.fractionLength(1))) mi")
-                    }
-                    if let kcal = workout.activeKilocalories {
-                        Text("\(Int(kcal)) kcal")
-                    }
-                }
-                .font(.caption)
-                .foregroundStyle(.tertiary)
-                .monospacedDigit()
-            }
-        }
-        .padding(.vertical, 11)
-        .padding(.horizontal, 14)
     }
 }
 

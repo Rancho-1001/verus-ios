@@ -44,6 +44,7 @@ struct RootView: View {
                 ProgressTimelineView(progress: progress, weight: weight)
             }
         }
+        .goalCelebration(activity)
         .preferredColorScheme(appearance.colorScheme)
     }
 }
