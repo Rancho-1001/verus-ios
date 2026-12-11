@@ -4,7 +4,7 @@ import Testing
 @testable import Verus
 
 @MainActor
-@Suite("A week's days")
+@Suite("A period's days")
 struct WeekDaysTests {
 
     private func store() async -> ActivityStore {
@@ -16,7 +16,7 @@ struct WeekDaysTests {
     @Test("a week lists its days, and never one that has not happened")
     func noFutureDays() async throws {
         let store = await store()
-        let week = try #require(store.weeks.last)
+        let week = try #require(store.periods(.week).last)
         let days = store.days(in: week)
 
         #expect(!days.isEmpty)
@@ -33,7 +33,7 @@ struct WeekDaysTests {
     func finishedWeekIsWhole() async throws {
         let store = await store()
         let finished = try #require(
-            store.weeks.first { $0.isFinished(calendar: store.calendar) }
+            store.periods(.week).first { $0.isFinished(calendar: store.calendar) }
         )
         #expect(store.days(in: finished).count == 7)
     }
@@ -44,7 +44,7 @@ struct WeekDaysTests {
         // appear in the list — a week that silently omits them would read as
         // a shorter week rather than as a week with a gap.
         let store = await store()
-        let weeks = store.weeks.filter { $0.isFinished(calendar: store.calendar) }
+        let weeks = store.periods(.week).filter { $0.isFinished(calendar: store.calendar) }
         let withGap = weeks.first { $0.daysWithData < 7 }
         if let withGap {
             let days = store.days(in: withGap)

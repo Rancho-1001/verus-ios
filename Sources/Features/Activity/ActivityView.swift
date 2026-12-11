@@ -10,20 +10,32 @@ import SwiftUI
 struct ActivityView: View {
     @Bindable var activity: ActivityStore
 
-    @State private var selectedWeek: ActivityWeek?
+    @State private var unit: PeriodUnit = .week
+    @State private var selectedPeriod: ActivityPeriod?
 
     private var calendar: Calendar { activity.calendar }
 
-    /// Twelve weeks is a quarter: long enough to show a season changing,
-    /// short enough that each bar is still wide enough to read on a phone.
-    private var chartWeeks: [ActivityWeek] {
-        Array(activity.weeks.suffix(12))
+    /// Twelve of whichever length is selected.
+    private var bars: [ActivityPeriod] {
+        Array(activity.periods(unit).suffix(unit.chartLength))
     }
+
+    /// The period we are standing in — not merely the most recent one with
+    /// data, which quietly served a fortnight-old average whenever a week
+    /// passed with no readings.
+    private var current: ActivityPeriod? { activity.currentPeriod(unit) }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
+                    Picker("Length", selection: $unit) {
+                        ForEach(PeriodUnit.allCases) { option in
+                            Text(option.label).tag(option)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+
                     headline
                     streaks
                     weeklyChart
@@ -33,9 +45,14 @@ struct ActivityView: View {
             }
             .background(Color(.systemGroupedBackground))
             .navigationTitle("Activity")
-            .task { await activity.loadRecent() }
-            .sheet(item: $selectedWeek) { week in
-                WeekDetailSheet(week: week, activity: activity)
+            // Re-reads when the length changes: a year of months needs
+            // more history than a quarter of weeks, and asking for a decade
+            // up front would be the largest read in the app running at
+            // launch for a screen nobody has opened.
+            .task(id: unit) { await activity.load(for: unit) }
+            .task { await activity.loadEarliestDate() }
+            .sheet(item: $selectedPeriod) { period in
+                PeriodDetailSheet(period: period, activity: activity)
             }
         }
     }
@@ -45,7 +62,7 @@ struct ActivityView: View {
     private var headline: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(thisWeek.map { HomeView.grouped($0.averageSteps) } ?? "—")
+                Text(current.map { HomeView.grouped($0.averageSteps) } ?? "—")
                     .font(.system(size: 52, weight: .semibold, design: .rounded))
                     .contentTransition(.numericText())
                 Text("steps")
@@ -56,21 +73,6 @@ struct ActivityView: View {
             changeLine
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    /// The week we are standing in — not merely the most recent week that
-    /// happens to have data.
-    ///
-    /// `weeks.last` was the old answer, and it quietly served a fortnight-old
-    /// average whenever a week passed with no readings: Health access broken,
-    /// phone off, the app revoked. That was survivable while the words "This
-    /// week, per day" sat above the number. With the label gone the number
-    /// has to mean one thing, so a week with nothing in it now shows a dash.
-    private var thisWeek: ActivityWeek? {
-        guard let start = calendar.dateInterval(of: .weekOfYear, for: .now)?.start else {
-            return nil
-        }
-        return activity.weeks.first { calendar.isDate($0.start, inSameDayAs: start) }
     }
 
     /// The comparison, and nothing when there isn't one.
@@ -87,16 +89,29 @@ struct ActivityView: View {
     /// the unfinished case now draws nothing at all.
     @ViewBuilder
     private var changeLine: some View {
-        if let week = thisWeek, week.isFinished(calendar: calendar),
-           let change = activity.weekOverWeekChange {
+        if let period = current, period.isFinished(calendar: calendar),
+           let change = periodOverPeriodChange {
             let up = change >= 0
             Label(
-                "\(up ? "Up" : "Down") \(abs(change).formatted(.percent.precision(.fractionLength(0)))) on last week",
+                "\(up ? "Up" : "Down") \(abs(change).formatted(.percent.precision(.fractionLength(0)))) on last \(unit.rawValue)",
                 systemImage: up ? "arrow.up.right" : "arrow.down.right"
             )
             .font(.subheadline)
             .foregroundStyle(up ? .green : .orange)
         }
+    }
+
+    /// This period against the one before it, as a share.
+    ///
+    /// `nil` when the previous period has nothing to compare against,
+    /// rather than reporting an infinite improvement over nothing.
+    private var periodOverPeriodChange: Double? {
+        let all = activity.periods(unit)
+        guard all.count >= 2 else { return nil }
+        let this = all[all.count - 1]
+        let last = all[all.count - 2]
+        guard last.averageSteps > 0 else { return nil }
+        return (Double(this.averageSteps) - Double(last.averageSteps)) / Double(last.averageSteps)
     }
 
     // MARK: - Streaks
@@ -114,7 +129,7 @@ struct ActivityView: View {
                 tint: .secondary
             )
             streakTile(
-                value: thisWeek?.daysAtGoal ?? 0,
+                value: current?.daysAtGoal ?? 0,
                 label: "days at goal",
                 tint: .secondary
             )
@@ -139,21 +154,24 @@ struct ActivityView: View {
 
     private var weeklyChart: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("By week")
+            // Follows the switcher. It said "By week" above a chart of
+            // months, which is the kind of label that survives a feature
+            // change by being wrong.
+            Text("By \(unit.rawValue)")
                 .font(.headline)
 
-            if chartWeeks.isEmpty {
-                Text("No activity recorded yet.")
+            if bars.isEmpty {
+                Text("Nothing recorded yet.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, minHeight: 180)
                     .background(Color.card, in: .rect(cornerRadius: 16))
             } else {
                 Chart {
-                    ForEach(chartWeeks) { week in
+                    ForEach(bars) { bar in
                         BarMark(
-                            x: .value("Week", week.start, unit: .weekOfYear),
-                            y: .value("Steps per day", week.averageSteps)
+                            x: .value(unit.label, bar.start, unit: unit.component),
+                            y: .value("Steps per day", bar.averageSteps)
                         )
                         .cornerRadius(5)
                         // The same three bands as the calendar, against the
@@ -167,8 +185,8 @@ struct ActivityView: View {
                         // strength beside finished weeks invites reading it
                         // as a collapse rather than as a week in progress.
                         .foregroundStyle(
-                            barColour(week).opacity(
-                                week.isFinished(calendar: calendar) ? 1 : 0.55
+                            barColour(bar).opacity(
+                                bar.isFinished(calendar: calendar) ? 1 : 0.55
                             )
                         )
                     }
@@ -184,9 +202,17 @@ struct ActivityView: View {
                     }
                 }
                 .chartXAxis {
-                    AxisMarks(values: .stride(by: .month)) { value in
-                        AxisGridLine()
-                        AxisValueLabel(format: .dateTime.month(.abbreviated))
+                    switch unit {
+                    case .week, .month:
+                        AxisMarks(values: .stride(by: .month)) { _ in
+                            AxisGridLine()
+                            AxisValueLabel(format: .dateTime.month(.abbreviated))
+                        }
+                    case .year:
+                        AxisMarks(values: .stride(by: .year)) { _ in
+                            AxisGridLine()
+                            AxisValueLabel(format: .dateTime.year())
+                        }
                     }
                 }
                 .frame(height: 190)
@@ -215,14 +241,14 @@ struct ActivityView: View {
         guard let plotFrame = proxy.plotFrame else { return }
         let x = location.x - geometry[plotFrame].origin.x
         guard let tapped: Date = proxy.value(atX: x) else { return }
-        selectedWeek = chartWeeks.min {
+        selectedPeriod = bars.min {
             abs($0.start.timeIntervalSince(tapped)) < abs($1.start.timeIntervalSince(tapped))
         }
     }
 
-    private func barColour(_ week: ActivityWeek) -> Color {
+    private func barColour(_ bar: ActivityPeriod) -> Color {
         GoalStanding.standing(
-            value: week.averageSteps, goal: activity.dailyStepGoal
+            value: bar.averageSteps, goal: activity.dailyStepGoal
         ).color
     }
 

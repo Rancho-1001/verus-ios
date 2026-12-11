@@ -1,12 +1,12 @@
 import SwiftUI
 
-/// One week, in full.
+/// One week, month or year, in full.
 ///
-/// The bar chart answers "is this week better than the last one" and nothing
-/// else — a bar is one number standing in for seven. This is where the seven
-/// are, because the useful question after seeing a short bar is which days
-/// were short, and a chart cannot answer that without becoming a worse
-/// chart.
+/// The bar chart answers "is this one better than the last" and nothing
+/// else — a bar is one number standing in for seven days, or thirty, or
+/// three hundred. This is where those are, because the useful question
+/// after seeing a short bar is which parts of it were short, and a chart
+/// cannot answer that without becoming a worse chart.
 ///
 /// The layout follows a reference the user brought: totals and averages
 /// paired in a grid, the best day given its own card, the range stated in
@@ -14,19 +14,18 @@ import SwiftUI
 /// band rather than always green, because this app already means something
 /// specific by green and a green card above an amber week would be the
 /// screen contradicting itself.
-struct WeekDetailSheet: View {
-    let week: ActivityWeek
+struct PeriodDetailSheet: View {
+    let period: ActivityPeriod
     let activity: ActivityStore
 
     @Environment(\.dismiss) private var dismiss
 
     private var calendar: Calendar { activity.calendar }
-    private var days: [(date: Date, reading: DailyActivity?)] { activity.days(in: week) }
-    private var readings: [DailyActivity] { days.compactMap(\.reading) }
-    private var workouts: [Workout] { activity.workouts(in: week) }
+    private var days: [(date: Date, reading: DailyActivity?)] { activity.days(in: period) }
+    private var workouts: [Workout] { activity.workouts(in: period) }
 
     private var standing: GoalStanding {
-        GoalStanding.standing(value: week.averageSteps, goal: activity.dailyStepGoal)
+        GoalStanding.standing(value: period.averageSteps, goal: activity.dailyStepGoal)
     }
 
     var body: some View {
@@ -34,10 +33,10 @@ struct WeekDetailSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     summaryCard
-                    if let best = bestDay {
+                    if let best = activity.bestDay(in: period) {
                         bestDayCard(best)
                     }
-                    dayByDay
+                    breakdown
                     if !workouts.isEmpty {
                         workoutCard
                     }
@@ -45,7 +44,7 @@ struct WeekDetailSheet: View {
                 .padding(20)
             }
             .background(Color(.systemGroupedBackground))
-            .navigationTitle("Week")
+            .navigationTitle(period.unit.label)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -68,24 +67,24 @@ struct WeekDetailSheet: View {
                           GridItem(.flexible(), alignment: .leading)],
                 spacing: 18
             ) {
-                stat(HomeView.grouped(week.totalSteps), label: "TOTAL STEPS")
-                stat(HomeView.grouped(week.averageSteps), label: "AVERAGE STEPS")
+                stat(HomeView.grouped(period.totalSteps), label: "TOTAL STEPS")
+                stat(HomeView.grouped(period.averageSteps), label: "AVERAGE STEPS")
 
-                if let miles = totalMiles {
+                if let miles = period.miles {
                     stat(miles.formatted(.number.precision(.fractionLength(1))),
                          unit: "MI", label: "TOTAL DISTANCE")
-                    stat((miles / Double(max(week.daysWithData, 1)))
+                    stat((miles / Double(max(period.daysWithData, 1)))
                             .formatted(.number.precision(.fractionLength(1))),
                          unit: "MI", label: "AVERAGE DISTANCE")
                 }
 
-                if let floors = totalFloors {
+                if let floors = period.floors {
                     stat("\(floors)", label: "TOTAL FLOORS")
-                    stat("\(floors / max(week.daysWithData, 1))", label: "AVERAGE FLOORS")
+                    stat("\(floors / max(period.daysWithData, 1))", label: "AVERAGE FLOORS")
                 }
 
-                stat("\(week.daysAtGoal)",
-                     unit: week.daysAtGoal == 1 ? "DAY" : "DAYS", label: "ABOVE GOAL")
+                stat("\(period.daysAtGoal)",
+                     unit: period.daysAtGoal == 1 ? "DAY" : "DAYS", label: "ABOVE GOAL")
                 stat("\(percentOfGoal)", unit: "%", label: "OF GOAL")
             }
 
@@ -127,14 +126,6 @@ struct WeekDetailSheet: View {
 
     // MARK: - Best day
 
-    private var bestDay: (date: Date, reading: DailyActivity)? {
-        let best = days.compactMap { day in day.reading.map { (date: day.date, reading: $0) } }
-            .max { $0.reading.steps < $1.reading.steps }
-        // A "best day" of nothing is not a fact worth a card.
-        guard let best, best.reading.steps > 0 else { return nil }
-        return best
-    }
-
     private func bestDayCard(_ best: (date: Date, reading: DailyActivity)) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 1) {
@@ -163,19 +154,63 @@ struct WeekDetailSheet: View {
 
     // MARK: - The seven days
 
-    private var dayByDay: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Day by day").font(.headline)
-            VStack(spacing: 0) {
-                ForEach(Array(days.enumerated()), id: \.element.date) { index, day in
-                    dayRow(day.date, day.reading)
-                    if index < days.count - 1 {
-                        Divider().padding(.leading, 33)
+    /// A year breaks into months, anything shorter into days. A year of
+    /// 365 rows would be a scroll, not a breakdown.
+    @ViewBuilder
+    private var breakdown: some View {
+        if period.unit == .year {
+            let months = activity.months(in: period)
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Month by month").font(.headline)
+                VStack(spacing: 0) {
+                    ForEach(Array(months.enumerated()), id: \.element.id) { index, month in
+                        // The month's average per day, which is what makes
+                        // a short February comparable to a long March.
+                        row(
+                            label: month.start.formatted(.dateTime.month(.wide)),
+                            steps: month.averageSteps
+                        )
+                        if index < months.count - 1 {
+                            Divider().padding(.leading, 33)
+                        }
                     }
                 }
+                .background(Color.card, in: .rect(cornerRadius: 16))
             }
-            .background(Color.card, in: .rect(cornerRadius: 16))
+        } else {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Day by day").font(.headline)
+                VStack(spacing: 0) {
+                    ForEach(Array(days.enumerated()), id: \.element.date) { index, day in
+                        dayRow(day.date, day.reading)
+                        if index < days.count - 1 {
+                            Divider().padding(.leading, 33)
+                        }
+                    }
+                }
+                .background(Color.card, in: .rect(cornerRadius: 16))
+            }
         }
+    }
+
+    private func row(label: String, steps: Int?) -> some View {
+        let band = GoalStanding.standing(value: steps, goal: activity.dailyStepGoal)
+        return HStack(spacing: 10) {
+            Circle()
+                .fill(band == .unknown ? Color.primary.opacity(0.12) : band.color)
+                .frame(width: 9, height: 9)
+            Text(label).font(.subheadline)
+            Spacer()
+            Text(steps.map(HomeView.grouped) ?? "–")
+                .font(.subheadline)
+                .foregroundStyle(steps == nil ? .tertiary : .secondary)
+                .monospacedDigit()
+        }
+        .padding(.vertical, 11)
+        .padding(.horizontal, 14)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(label), " + (steps.map { "\($0) steps a day" } ?? "no reading")
+                            + ", \(band.label)")
     }
 
     private func dayRow(_ date: Date, _ reading: DailyActivity?) -> some View {
@@ -253,40 +288,40 @@ struct WeekDetailSheet: View {
             }
     }
 
+    /// "Nov 30 – Dec 6, 2026" for a week; a month or a year says its own
+    /// name, because a range that spans exactly one named thing should use
+    /// the name.
     private var range: String {
-        let end = calendar.date(byAdding: .day, value: 6, to: week.start) ?? week.start
-        let from = week.start.formatted(.dateTime.month(.abbreviated).day())
-        let to = end.formatted(.dateTime.month(.abbreviated).day().year())
-        return "\(from) – \(to)"
-    }
-
-    private var totalMiles: Double? {
-        let metres = readings.compactMap(\.distanceMeters)
-        guard !metres.isEmpty else { return nil }
-        return metres.reduce(0, +) / DailyActivity.metersPerMile
-    }
-
-    private var totalFloors: Int? {
-        let flights = readings.compactMap(\.flightsClimbed)
-        guard !flights.isEmpty else { return nil }
-        return flights.reduce(0, +)
+        switch period.unit {
+        case .year:
+            return period.start.formatted(.dateTime.year())
+        case .month:
+            return period.start.formatted(.dateTime.month(.wide).year())
+        case .week:
+            let last = calendar.date(byAdding: .day, value: 6, to: period.start) ?? period.start
+            let from = period.start.formatted(.dateTime.month(.abbreviated).day())
+            let to = last.formatted(.dateTime.month(.abbreviated).day().year())
+            return "\(from) – \(to)"
+        }
     }
 
     /// The week's average against the goal, which is what "70% of goal"
     /// means — not the share of days that cleared it.
     private var percentOfGoal: Int {
         guard activity.dailyStepGoal > 0 else { return 0 }
-        return Int((Double(week.averageSteps) / Double(activity.dailyStepGoal) * 100).rounded())
+        return Int((Double(period.averageSteps) / Double(activity.dailyStepGoal) * 100).rounded())
     }
 
     /// What the average is over, said only when it is not the obvious thing.
     private var averageNote: String? {
-        if !week.isFinished(calendar: calendar) {
-            return "This week is still running — the averages are over the days so far."
+        if !period.isFinished(calendar: calendar) {
+            return "This \(period.unit.rawValue) is still running — the averages are over "
+                + "the days so far."
         }
-        guard week.daysWithData < 7 else { return nil }
-        let days = week.daysWithData
-        return "Averaged over the \(days) day\(days == 1 ? "" : "s") that reported, "
-            + "not over seven. The phone was elsewhere for the rest."
+        let possible = days.count
+        guard period.daysWithData < possible else { return nil }
+        let reported = period.daysWithData
+        return "Averaged over the \(reported) day\(reported == 1 ? "" : "s") that reported, "
+            + "not over \(possible). The phone was elsewhere for the rest."
     }
 }

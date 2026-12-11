@@ -315,23 +315,85 @@ final class ActivityStore {
         ActivityRollup.longestStreak(from: merged, goal: dailyStepGoal, calendar: calendar)
     }
 
-    /// The days of one week that have a reading, oldest first.
-    func days(in week: ActivityWeek) -> [(date: Date, reading: DailyActivity?)] {
-        (0..<7).compactMap { offset in
-            guard let date = calendar.date(byAdding: .day, value: offset, to: week.start) else {
-                return nil
-            }
-            // A day that has not happened is not a gap in the record.
-            guard date <= calendar.startOfDay(for: .now) else { return nil }
-            return (date: date, reading: activity(on: date))
-        }
+    // MARK: - Periods
+
+    /// The chart's bars, for whichever length is selected.
+    func periods(_ unit: PeriodUnit) -> [ActivityPeriod] {
+        ActivityRollup.periods(from: merged, goal: dailyStepGoal, unit: unit, calendar: calendar)
     }
 
-    func workouts(in week: ActivityWeek) -> [Workout] {
-        guard let end = calendar.date(byAdding: .day, value: 7, to: week.start) else { return [] }
+    /// The period containing today, if it has anything in it.
+    ///
+    /// Not "the most recent period with data" — that quietly served a
+    /// fortnight-old average whenever a week passed with no readings.
+    func currentPeriod(_ unit: PeriodUnit) -> ActivityPeriod? {
+        guard let start = calendar.dateInterval(of: unit.component, for: .now)?.start else {
+            return nil
+        }
+        return periods(unit).first { calendar.isDate($0.start, inSameDayAs: start) }
+    }
+
+    /// Every day in the period, including the ones with no reading, up to
+    /// today. A day that has not happened is not a gap in the record.
+    func days(in period: ActivityPeriod) -> [(date: Date, reading: DailyActivity?)] {
+        let today = calendar.startOfDay(for: .now)
+        let end = period.end(calendar: calendar)
+        var result: [(date: Date, reading: DailyActivity?)] = []
+        var day = period.start
+        while day < end, day <= today {
+            result.append((date: day, reading: activity(on: day)))
+            guard let next = calendar.date(byAdding: .day, value: 1, to: day) else { break }
+            day = next
+        }
+        return result
+    }
+
+    /// A year's months, for the breakdown inside a year.
+    func months(in period: ActivityPeriod) -> [ActivityPeriod] {
+        let end = period.end(calendar: calendar)
+        return periods(.month).filter { $0.start >= period.start && $0.start < end }
+    }
+
+    func workouts(in period: ActivityPeriod) -> [Workout] {
+        let end = period.end(calendar: calendar)
         return workouts
-            .filter { $0.start >= week.start && $0.start < end }
+            .filter { $0.start >= period.start && $0.start < end }
             .sorted { $0.start > $1.start }
+    }
+
+    /// The best day inside a period, when there was one worth naming.
+    func bestDay(in period: ActivityPeriod) -> (date: Date, reading: DailyActivity)? {
+        let best = days(in: period)
+            .compactMap { day in day.reading.map { (date: day.date, reading: $0) } }
+            .max { $0.reading.steps < $1.reading.steps }
+        guard let best, best.reading.steps > 0 else { return nil }
+        return best
+    }
+
+    // MARK: - Loading
+
+    /// Reads enough history for the selected length.
+    ///
+    /// A year of months is one statistics query per type, not 365 — but it
+    /// is still the largest read the screen makes, which is why it happens
+    /// when the unit is chosen rather than at launch.
+    func load(for unit: PeriodUnit) async {
+        let now = Date.now
+        let back: Int
+        switch unit {
+        case .week: back = -(unit.chartLength * 7)
+        case .month: back = -(unit.chartLength * 31)
+        case .year: back = -(unit.chartLength * 366)
+        }
+        guard var first = calendar.date(byAdding: .day, value: back, to: now) else { return }
+        // Nothing exists before the first year Health has anything for, so
+        // do not go asking for it.
+        if let earliest = earliestDataYear,
+           let floor = calendar.date(from: DateComponents(year: earliest, month: 1, day: 1)),
+           floor > first {
+            first = floor
+        }
+        await load(from: first, to: now)
     }
 
     var weekOverWeekChange: Double? {
