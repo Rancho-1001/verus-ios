@@ -2,11 +2,12 @@ import SwiftUI
 
 /// The selected week, month or year, summed up in place under the chart.
 ///
-/// This was a sheet that opened on every bar tap. Everything it showed —
-/// totals, best day, the period day by day (or month by month for a year)
-/// and its workouts — now sits on the Activity screen itself, in place of
-/// the old four-week workout list, and follows whichever bar is picked out.
-/// No pop-up to open and dismiss.
+/// Two cards: what the period came to, and the best day in it. It had a
+/// third and a fourth — every day listed out (every month, for a year) and
+/// every workout — and together they ran to a screen and a half of rows
+/// below a chart that had already answered the question. The chart says
+/// which periods were good; these say what this one was. A list of all
+/// fifty-two rows says neither.
 ///
 /// The cards are tinted by the period's own band rather than always green,
 /// because this app already means something specific by green.
@@ -15,8 +16,9 @@ struct PeriodSummaryView: View {
     let activity: ActivityStore
 
     private var calendar: Calendar { activity.calendar }
+    /// Only `averageNote` reads this now, to say how many days the average
+    /// is over. The days themselves are no longer listed.
     private var days: [(date: Date, reading: DailyActivity?)] { activity.days(in: period) }
-    private var workouts: [Workout] { activity.workouts(in: period) }
 
     private var standing: GoalStanding {
         GoalStanding.standing(value: period.averageSteps, goal: activity.dailyStepGoal)
@@ -27,10 +29,6 @@ struct PeriodSummaryView: View {
             summaryCard
             if let best = activity.bestDay(in: period) {
                 bestDayCard(best)
-            }
-            breakdown
-            if !workouts.isEmpty {
-                workoutCard
             }
         }
     }
@@ -131,129 +129,6 @@ struct PeriodSummaryView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(18)
         .background(card)
-    }
-
-    // MARK: - The seven days
-
-    /// A year breaks into months, anything shorter into days. A year of
-    /// 365 rows would be a scroll, not a breakdown.
-    @ViewBuilder
-    private var breakdown: some View {
-        if period.unit == .year {
-            let months = activity.months(in: period)
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Month by month").font(.headline)
-                VStack(spacing: 0) {
-                    ForEach(Array(months.enumerated()), id: \.element.id) { index, month in
-                        // The month's average per day, which is what makes
-                        // a short February comparable to a long March.
-                        row(
-                            label: month.start.formatted(.dateTime.month(.wide)),
-                            steps: month.averageSteps
-                        )
-                        if index < months.count - 1 {
-                            Divider().padding(.leading, 33)
-                        }
-                    }
-                }
-                .background(Color.card, in: .rect(cornerRadius: 16))
-            }
-        } else {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Day by day").font(.headline)
-                VStack(spacing: 0) {
-                    ForEach(Array(days.enumerated()), id: \.element.date) { index, day in
-                        dayRow(day.date, day.reading)
-                        if index < days.count - 1 {
-                            Divider().padding(.leading, 33)
-                        }
-                    }
-                }
-                .background(Color.card, in: .rect(cornerRadius: 16))
-            }
-        }
-    }
-
-    private func row(label: String, steps: Int?) -> some View {
-        let band = GoalStanding.standing(value: steps, goal: activity.dailyStepGoal)
-        return HStack(spacing: 10) {
-            Circle()
-                .fill(band == .unknown ? Color.primary.opacity(0.12) : band.color)
-                .frame(width: 9, height: 9)
-            Text(label).font(.subheadline)
-            Spacer()
-            Text(steps.map(HomeView.grouped) ?? "–")
-                .font(.subheadline)
-                .foregroundStyle(steps == nil ? .tertiary : .secondary)
-                .monospacedDigit()
-        }
-        .padding(.vertical, 11)
-        .padding(.horizontal, 14)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(label), " + (steps.map { "\($0) steps a day" } ?? "no reading")
-                            + ", \(band.label)")
-    }
-
-    private func dayRow(_ date: Date, _ reading: DailyActivity?) -> some View {
-        let band = GoalStanding.standing(value: reading?.steps, goal: activity.dailyStepGoal)
-        return HStack(spacing: 10) {
-            Circle()
-                .fill(band == .unknown ? Color.primary.opacity(0.12) : band.color)
-                .frame(width: 9, height: 9)
-            Text(calendar.isDateInToday(date)
-                 ? "Today"
-                 : date.formatted(.dateTime.weekday(.wide).day().month(.abbreviated)))
-                .font(.subheadline)
-            Spacer()
-            // A day with no reading shows a dash, never a zero — the phone
-            // being elsewhere is not the same as standing still.
-            Text(reading.map { HomeView.grouped($0.steps) } ?? "–")
-                .font(.subheadline)
-                .foregroundStyle(reading == nil ? .tertiary : .secondary)
-                .monospacedDigit()
-        }
-        .padding(.vertical, 11)
-        .padding(.horizontal, 14)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(
-            "\(date.formatted(.dateTime.weekday(.wide).day().month())), "
-            + (reading.map { "\($0.steps) steps" } ?? "no reading") + ", \(band.label)"
-        )
-    }
-
-    // MARK: - Workouts
-
-    private var workoutCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Workouts").font(.headline)
-            VStack(spacing: 0) {
-                ForEach(Array(workouts.enumerated()), id: \.element.id) { index, workout in
-                    HStack(spacing: 12) {
-                        Image(systemName: workout.symbol)
-                            .font(.system(size: 15))
-                            .foregroundStyle(standing.color)
-                            .frame(width: 24)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(workout.kind).font(.subheadline.weight(.medium))
-                            Text(workout.start, format: .dateTime.weekday(.abbreviated).day().month(.abbreviated))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Text(workout.durationText)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .monospacedDigit()
-                    }
-                    .padding(.vertical, 11)
-                    .padding(.horizontal, 14)
-                    if index < workouts.count - 1 {
-                        Divider().padding(.leading, 50)
-                    }
-                }
-            }
-            .background(Color.card, in: .rect(cornerRadius: 16))
-        }
     }
 
     // MARK: - Pieces
