@@ -39,7 +39,19 @@ final class ActivityStore {
     /// time and the Activity screen wants a quarter; merging means navigating
     /// back through months builds up the history both of them read from,
     /// instead of each view evicting the other's data.
-    private(set) var byDay: [Date: DailyActivity] = [:]
+    private(set) var byDay: [Date: DailyActivity] = [:] {
+        didSet { dataVersion &+= 1 }
+    }
+
+    /// Bumped whenever anything a rollup is made of changes.
+    ///
+    /// The rollups are cached, and a cache that nothing reads is a cache
+    /// that nothing depends on: `@Observable` works out which views to
+    /// redraw from the properties their bodies touched, so a `periods(_:)`
+    /// that answered from the cache without reading a single observed
+    /// property would quietly stop the chart ever updating again. Every
+    /// call reads this, so the dependency holds whether it hits or misses.
+    private(set) var dataVersion = 0
     private(set) var workouts: [Workout] = []
     private(set) var state: SourceState = .needsPermission
     private(set) var isLoading = false
@@ -47,7 +59,12 @@ final class ActivityStore {
     /// Steps a day to aim at. 15,000 is the concept's stated target and the
     /// starting value; it is editable on the Goals sheet and persists there.
     var dailyStepGoal = 15_000 {
-        didSet { UserDefaults.standard.set(dailyStepGoal, forKey: Self.stepGoalKey) }
+        didSet {
+            UserDefaults.standard.set(dailyStepGoal, forKey: Self.stepGoalKey)
+            // The goal decides every band and every "days above goal", so
+            // the rollups are wrong the moment it moves.
+            dataVersion &+= 1
+        }
     }
 
     /// Active kilocalories a day to aim at.
@@ -75,7 +92,9 @@ final class ActivityStore {
     /// Steps the phone itself has counted since midnight, updated as you
     /// walk. Nil until the first reading, and on anything without a motion
     /// coprocessor. What gets *shown* is decided by `LiveSteps`.
-    private(set) var livePhoneStepsToday: Int?
+    private(set) var livePhoneStepsToday: Int? {
+        didSet { dataVersion &+= 1 }
+    }
 
     /// `usesSampleData` is off by default and on only in previews.
     ///
@@ -318,9 +337,32 @@ final class ActivityStore {
     // MARK: - Periods
 
     /// The chart's bars, for whichever length is selected.
+    ///
+    /// Held onto until the data changes. Rolling up a few years of days
+    /// takes about ten milliseconds, and the Activity screen asks for the
+    /// bars twice per bar drawn while it works out which one is picked
+    /// out — a few hundred times in one pass over a long history, and
+    /// again for every frame of the animation when you tap another. That
+    /// came to half a minute of a pegged core for a single tap.
+    ///
+    /// Deliberately not observed, so filling it in while a view's body is
+    /// being evaluated cannot invalidate that view and ask for it again.
     func periods(_ unit: PeriodUnit) -> [ActivityPeriod] {
-        ActivityRollup.periods(from: merged, goal: dailyStepGoal, unit: unit, calendar: calendar)
+        let version = dataVersion
+        if cachedPeriodsVersion != version {
+            cachedPeriods.removeAll(keepingCapacity: true)
+            cachedPeriodsVersion = version
+        }
+        if let held = cachedPeriods[unit] { return held }
+        let fresh = ActivityRollup.periods(
+            from: merged, goal: dailyStepGoal, unit: unit, calendar: calendar
+        )
+        cachedPeriods[unit] = fresh
+        return fresh
     }
+
+    @ObservationIgnored private var cachedPeriods: [PeriodUnit: [ActivityPeriod]] = [:]
+    @ObservationIgnored private var cachedPeriodsVersion = -1
 
     /// The period containing today, if it has anything in it.
     ///
