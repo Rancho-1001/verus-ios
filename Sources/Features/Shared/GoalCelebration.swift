@@ -131,7 +131,11 @@ struct GoalCelebrationView: View {
             }
 
             badge
-                .scaleEffect(badgeShown ? 1 : 0.3)
+                // Reduce Motion drops the confetti; it has to drop this
+                // too, or the setting buys you a quieter screen with the
+                // same thing lurching out of it. The badge arrives at
+                // full size and only fades.
+                .scaleEffect(reduceMotion || badgeShown ? 1 : 0.3)
                 .opacity(badgeShown ? 1 : 0)
         }
         .contentShape(.rect)
@@ -141,13 +145,23 @@ struct GoalCelebrationView: View {
         .accessibilityHint("Dismisses the celebration")
         .onAppear {
             start = .now
-            pieces = (0..<140).map { _ in ConfettiPiece.random() }
-            withAnimation(.spring(response: 0.45, dampingFraction: 0.55)) { badgeShown = true }
+            // No sense building a hundred and forty scraps nothing draws.
+            if !reduceMotion {
+                pieces = (0..<140).map { _ in ConfettiPiece.random() }
+            }
+            withAnimation(entrance) { badgeShown = true }
             Task {
                 try? await Task.sleep(for: .seconds(Self.duration))
                 finish()
             }
         }
+    }
+
+    /// A fade when motion is unwelcome, a spring otherwise.
+    private var entrance: Animation {
+        reduceMotion
+            ? .easeOut(duration: 0.25)
+            : .spring(response: 0.45, dampingFraction: 0.55)
     }
 
     private var badge: some View {
