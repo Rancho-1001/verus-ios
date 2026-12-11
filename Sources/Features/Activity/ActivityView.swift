@@ -303,7 +303,24 @@ struct ActivityView: View {
                     guard let value,
                           let bar = bars.period(containing: value, calendar: calendar)
                     else { return }
-                    withAnimation(.snappy) { selectedStart = bar.start }
+                    // Set plainly, not inside `withAnimation`.
+                    //
+                    // It used to be `withAnimation(.snappy)`, and that is
+                    // what made a tap flicker: the chart drew the new bar,
+                    // then its own previous frame again, then the new bar
+                    // — new, old, new, over about four tenths of a second.
+                    // Caught by scanning the colour of every bar in a
+                    // screen recording; the trace showed this value moving
+                    // once and only forwards, so the selection was never
+                    // going backwards, only the drawing of it. Animating
+                    // the chart's contents sets Swift Charts running a
+                    // transition of its own, and that transition is where
+                    // the stale frame came from.
+                    //
+                    // Instant is the better behaviour anyway. A highlight
+                    // is an answer to a tap, and an answer should not need
+                    // half a second to arrive.
+                    selectedStart = bar.start
                 }
                 // Selection through the chart's own API rather than a
                 // transparent rectangle laid over the plot. The rectangle
@@ -371,9 +388,12 @@ struct ActivityView: View {
         if let period = selectedPeriod {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Summary").font(.headline)
+                // `.id` so the card is rebuilt for each period rather
+                // than edited in place. No transition: it only ran inside
+                // the animation above, and while it ran both periods' text
+                // was on screen at once, one printed over the other.
                 PeriodSummaryView(period: period, activity: activity)
                     .id(period.id)
-                    .transition(.opacity)
             }
         }
     }
