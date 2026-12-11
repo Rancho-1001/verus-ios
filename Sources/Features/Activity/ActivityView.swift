@@ -39,12 +39,6 @@ struct ActivityView: View {
 
     private var headline: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("This week, per day")
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(.secondary)
-                .textCase(.uppercase)
-                .kerning(0.6)
-
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(thisWeek.map { HomeView.grouped($0.averageSteps) } ?? "—")
                     .font(.system(size: 52, weight: .semibold, design: .rounded))
@@ -61,19 +55,22 @@ struct ActivityView: View {
 
     private var thisWeek: ActivityWeek? { activity.weeks.last }
 
-    /// Every branch is a state the rollup can actually produce. A week still
-    /// running is said to be running rather than compared as if it were done —
-    /// three days into a week, "down 40%" is arithmetic, not information.
+    /// The comparison, and nothing when there isn't one.
+    ///
+    /// This used to explain its own absence — "3 days in, too early to
+    /// compare", "no previous week yet". Both were true and neither was
+    /// worth a line: a reader who sees no comparison has already understood
+    /// that there is no comparison.
+    ///
+    /// What has **not** changed is the condition. A week still running is
+    /// not compared against a finished one, because three days into a week
+    /// "down 40%" is arithmetic rather than information. Removing the
+    /// sentence must not quietly remove the restraint it was explaining, so
+    /// the unfinished case now draws nothing at all.
     @ViewBuilder
     private var changeLine: some View {
-        if let week = thisWeek, !week.isFinished(calendar: calendar) {
-            Label(
-                "\(week.daysWithData) day\(week.daysWithData == 1 ? "" : "s") in — too early to compare",
-                systemImage: "clock"
-            )
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
-        } else if let change = activity.weekOverWeekChange {
+        if let week = thisWeek, week.isFinished(calendar: calendar),
+           let change = activity.weekOverWeekChange {
             let up = change >= 0
             Label(
                 "\(up ? "Up" : "Down") \(abs(change).formatted(.percent.precision(.fractionLength(0)))) on last week",
@@ -81,10 +78,6 @@ struct ActivityView: View {
             )
             .font(.subheadline)
             .foregroundStyle(up ? .green : .orange)
-        } else {
-            Label("No previous week to compare against yet", systemImage: "calendar")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
         }
     }
 
@@ -95,38 +88,32 @@ struct ActivityView: View {
             streakTile(
                 value: activity.currentStreak,
                 label: "day streak",
-                caption: "at \(HomeView.grouped(activity.dailyStepGoal))+",
                 tint: activity.currentStreak > 0 ? .orange : .secondary
             )
             streakTile(
                 value: activity.longestStreak,
                 label: "longest run",
-                caption: "best so far",
                 tint: .secondary
             )
             streakTile(
                 value: thisWeek?.daysAtGoal ?? 0,
                 label: "days at goal",
-                caption: "this week",
                 tint: .secondary
             )
         }
     }
 
-    private func streakTile(value: Int, label: String, caption: String, tint: Color) -> some View {
-        VStack(spacing: 2) {
+    private func streakTile(value: Int, label: String, tint: Color) -> some View {
+        VStack(spacing: 3) {
             Text("\(value)")
                 .font(.system(size: 26, weight: .semibold, design: .rounded))
                 .foregroundStyle(tint == .secondary ? .primary : tint)
                 .monospacedDigit()
             Text(label)
                 .font(.system(size: 11, weight: .medium))
-            Text(caption)
-                .font(.system(size: 10))
-                .foregroundStyle(.tertiary)
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 14)
+        .padding(.vertical, 16)
         .background(Color.card, in: .rect(cornerRadius: 14))
     }
 
@@ -151,22 +138,22 @@ struct ActivityView: View {
                             y: .value("Steps per day", week.averageSteps)
                         )
                         .cornerRadius(5)
-                        // An unfinished week is drawn faint. It is a real
-                        // number over fewer days, and showing it at full
-                        // strength beside finished weeks would invite reading
-                        // it as a collapse rather than as a week in progress.
+                        // The same three bands as the calendar, against the
+                        // same step goal — which is also why the dashed goal
+                        // rule is gone. A green bar already says the week
+                        // cleared the goal; a line saying where the goal is
+                        // was the chart explaining its own colours.
+                        //
+                        // An unfinished week stays faint. It is a real
+                        // number over fewer days, and drawing it at full
+                        // strength beside finished weeks invites reading it
+                        // as a collapse rather than as a week in progress.
                         .foregroundStyle(
-                            week.isFinished(calendar: calendar)
-                                ? Color.accentColor
-                                : Color.accentColor.opacity(0.35)
+                            barColour(week).opacity(
+                                week.isFinished(calendar: calendar) ? 1 : 0.4
+                            )
                         )
                     }
-                    RuleMark(y: .value("Goal", activity.dailyStepGoal))
-                        .lineStyle(.init(lineWidth: 1, dash: [4, 4]))
-                        .foregroundStyle(.green.opacity(0.8))
-                        .annotation(position: .top, alignment: .trailing) {
-                            Text("goal").font(.caption2).foregroundStyle(.green)
-                        }
                 }
                 .chartYAxis {
                     AxisMarks { value in
@@ -189,6 +176,12 @@ struct ActivityView: View {
                 .background(Color.card, in: .rect(cornerRadius: 16))
             }
         }
+    }
+
+    private func barColour(_ week: ActivityWeek) -> Color {
+        GoalStanding.standing(
+            value: week.averageSteps, goal: activity.dailyStepGoal
+        ).color
     }
 
     // MARK: - Workouts
