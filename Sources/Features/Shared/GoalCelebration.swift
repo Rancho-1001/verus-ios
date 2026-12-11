@@ -13,8 +13,6 @@ struct GoalCelebrationModifier: ViewModifier {
 
     @State private var isCelebrating = false
 
-    private static let lastCelebratedKey = "goalCelebration.lastDay"
-
     private var hitGoal: Bool {
         guard let steps = activity.today?.steps, activity.dailyStepGoal > 0 else { return false }
         return steps >= activity.dailyStepGoal
@@ -46,12 +44,47 @@ struct GoalCelebrationModifier: ViewModifier {
     }
 
     private func celebrateIfNew() {
-        let todayKey = Date.now.formatted(.iso8601.year().month().day())
-        let defaults = UserDefaults.standard
-        guard defaults.string(forKey: Self.lastCelebratedKey) != todayKey else { return }
-        defaults.set(todayKey, forKey: Self.lastCelebratedKey)
+        let latch = GoalCelebrationLatch(calendar: activity.calendar)
+        guard latch.claimToday(at: .now) else { return }
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         withAnimation(.easeOut(duration: 0.2)) { isCelebrating = true }
+    }
+}
+
+/// Remembers the day the celebration last ran, so that it runs once a day
+/// rather than once an update.
+///
+/// The day has to be the day the phone is living in. The first version of
+/// this built its key with `Date.formatted(.iso8601...)`, which formats in
+/// GMT however the phone is set: crossing the goal at eight in the evening
+/// in New York stored *tomorrow's* date, and the next day's celebration was
+/// then skipped for matching it. Evening is when most days' steps are
+/// finished, so the effect was that hitting your goal after dinner quietly
+/// cost you the morning after.
+struct GoalCelebrationLatch {
+    let calendar: Calendar
+    var defaults: UserDefaults = .standard
+
+    static let key = "goalCelebration.lastDay"
+
+    /// The date as this calendar reckons it, in its own time zone.
+    ///
+    /// Written out by hand rather than through a formatter: the stored
+    /// value is a key to compare, never something anybody reads, and every
+    /// date formatter has a time zone and a locale of its own opinion.
+    func dayKey(for date: Date) -> String {
+        let parts = calendar.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d",
+                      parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+    }
+
+    /// True the first time it is asked on any given day, false every time
+    /// after. Asking is what claims the day.
+    func claimToday(at date: Date) -> Bool {
+        let today = dayKey(for: date)
+        guard defaults.string(forKey: Self.key) != today else { return false }
+        defaults.set(today, forKey: Self.key)
+        return true
     }
 }
 
