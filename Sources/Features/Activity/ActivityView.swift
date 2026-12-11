@@ -19,6 +19,15 @@ struct ActivityView: View {
     @State private var selectedStart: Date?
     /// Where the chart was last tapped, before it is matched to a bar.
     @State private var tappedX: Date?
+    /// Lengths whose full history has been read since the screen appeared.
+    ///
+    /// Until then the store holds only the few weeks Home asked for, and
+    /// the chart drew those for a second or two — two bars, nothing
+    /// selected, streaks that were about to change — before jumping to
+    /// the real thing. A loading state is honest; a wrong chart is not.
+    @State private var loadedUnits: Set<PeriodUnit> = []
+
+    private var isLoaded: Bool { loadedUnits.contains(unit) }
 
     private var calendar: Calendar { activity.calendar }
 
@@ -30,8 +39,24 @@ struct ActivityView: View {
     }
 
     private func isSelected(_ bar: ActivityPeriod) -> Bool {
-        guard let selectedStart else { return false }
-        return calendar.isDate(bar.start, inSameDayAs: selectedStart)
+        guard let selectedPeriod else { return false }
+        return calendar.isDate(bar.start, inSameDayAs: selectedPeriod.start)
+    }
+
+    /// The bar that is picked out: the one tapped, or — when nothing has
+    /// been tapped, or the tapped one is not in this length's bars — the
+    /// period we are standing in, or failing that the latest one.
+    ///
+    /// Worked out every time rather than stored once after loading. A
+    /// one-off assignment after the read could land while the bars were
+    /// still empty, and then nothing was selected and the summary never
+    /// appeared.
+    private var selectedPeriod: ActivityPeriod? {
+        if let selectedStart,
+           let tapped = bars.first(where: { calendar.isDate($0.start, inSameDayAs: selectedStart) }) {
+            return tapped
+        }
+        return current ?? bars.last
     }
 
     /// The period we are standing in — not merely the most recent one with
@@ -50,10 +75,14 @@ struct ActivityView: View {
                     }
                     .pickerStyle(.segmented)
 
-                    changeLine
-                    streaks
-                    weeklyChart
-                    selectedSummary
+                    if isLoaded {
+                        changeLine
+                        streaks
+                        weeklyChart
+                        selectedSummary
+                    } else {
+                        loadingPlaceholder
+                    }
                 }
                 .padding(20)
             }
@@ -64,13 +93,32 @@ struct ActivityView: View {
             // up front would be the largest read in the app running at
             // launch for a screen nobody has opened.
             .task(id: unit) {
+                // A new length starts from the period we are standing in;
+                // `selectedPeriod` falls back to it once this is cleared.
+                selectedStart = nil
                 await activity.load(for: unit)
-                // A chart with nothing picked out has nowhere for the eye to
-                // start, so the period we are standing in is selected.
-                selectedStart = activity.currentPeriod(unit)?.start ?? bars.last?.start
+                loadedUnits.insert(unit)
             }
             .task { await activity.loadEarliestDate() }
         }
+    }
+
+    // MARK: - Loading
+
+    /// Holds the screen's shape while the history is read, so nothing
+    /// jumps when it arrives.
+    private var loadingPlaceholder: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            streaks.redacted(reason: .placeholder)
+            VStack(alignment: .leading, spacing: 10) {
+                Text("By \(unit.rawValue)").font(.headline)
+                ProgressView()
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 288)
+                    .background(Color.card, in: .rect(cornerRadius: 16))
+            }
+        }
+        .accessibilityLabel("Loading activity")
     }
 
     // MARK: - Comparison
@@ -315,10 +363,6 @@ struct ActivityView: View {
 
     /// The bar that is picked out, summed up right here. Tapping another
     /// bar swaps it; nothing opens.
-    private var selectedPeriod: ActivityPeriod? {
-        bars.first(where: isSelected)
-    }
-
     @ViewBuilder
     private var selectedSummary: some View {
         if let period = selectedPeriod {
