@@ -300,7 +300,9 @@ struct ActivityView: View {
                 .chartScrollPosition(initialX: initialScroll)
                 .frame(height: 260)
                 .onChange(of: tappedX) { _, value in
-                    guard let value, let bar = nearestBar(to: value) else { return }
+                    guard let value,
+                          let bar = bars.period(containing: value, calendar: calendar)
+                    else { return }
                     withAnimation(.snappy) { selectedStart = bar.start }
                 }
                 // Selection through the chart's own API rather than a
@@ -352,14 +354,6 @@ struct ActivityView: View {
             return unit.visibleDomain
         }
         return min(unit.visibleDomain, last.timeIntervalSince(first) + barWidth)
-    }
-
-    /// Nearest rather than exact: a thumb lands between bars as often as
-    /// on one, and the x value comes back as a point on the axis.
-    private func nearestBar(to date: Date) -> ActivityPeriod? {
-        bars.min {
-            abs($0.start.timeIntervalSince(date)) < abs($1.start.timeIntervalSince(date))
-        }
     }
 
     private func barColour(_ bar: ActivityPeriod) -> Color {

@@ -25,13 +25,17 @@ enum PeriodUnit: String, CaseIterable, Identifiable, Sendable {
     /// How many bars are on screen at once. The chart holds every period
     /// recorded and scrolls; this is only the width of the window.
     ///
-    /// Twelve weeks is a quarter, twelve months a year, eight years as far
-    /// back as anyone has data — each wide enough that a bar can be hit
-    /// with a thumb rather than aimed at.
+    /// Eight, because a bar has to be wide enough to hit with a thumb.
+    ///
+    /// It was twelve, which put about twenty points of bar on screen —
+    /// under half the forty-four Apple asks for a touch target, and it
+    /// showed: bars had to be aimed at rather than tapped. Eight weeks is
+    /// two months and eight months two thirds of a year, which is still
+    /// plenty of context, and the chart scrolls for the rest.
     var visibleBars: Int {
         switch self {
-        case .week, .month: 12
-        case .year: 8
+        case .week, .month: 8
+        case .year: 6
         }
     }
 
@@ -43,6 +47,36 @@ enum PeriodUnit: String, CaseIterable, Identifiable, Sendable {
         case .week: Double(visibleBars) * 7 * 86_400
         case .month: Double(visibleBars) * 30.5 * 86_400
         case .year: Double(visibleBars) * 365.25 * 86_400
+        }
+    }
+}
+
+/// Finding the period a moment belongs to.
+extension BidirectionalCollection where Element == ActivityPeriod {
+    /// The period a given moment falls inside.
+    ///
+    /// The chart used to answer this with the period whose *start* was
+    /// nearest the tap, which is a different question and the wrong one. A
+    /// bar covers its whole period, so any tap past a bar's halfway point
+    /// is nearer to the *next* bar's start than to its own: tapping
+    /// Thursday in the week beginning Monday the 12th selected the week
+    /// beginning the 19th. Roughly half of all taps landed on the
+    /// neighbour, which read as the chart ignoring where you touched it.
+    ///
+    /// The periods are in order, so the one that contains a moment is the
+    /// last one that starts at or before it — provided it has not already
+    /// ended, which it has when the moment falls in the blank a period
+    /// with no readings leaves behind.
+    func period(containing date: Date, calendar: Calendar) -> ActivityPeriod? {
+        if let candidate = last(where: { $0.start <= date }),
+           date < candidate.end(calendar: calendar) {
+            return candidate
+        }
+        // Nothing covers it: a tap in one of those blanks, or past either
+        // end of the data. Nearest start is a reasonable answer when there
+        // is no bar under the finger at all.
+        return self.min {
+            abs($0.start.timeIntervalSince(date)) < abs($1.start.timeIntervalSince(date))
         }
     }
 }
