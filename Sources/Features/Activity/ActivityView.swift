@@ -226,26 +226,21 @@ struct ActivityView: View {
                         )
                     }
                 }
-                .chartYAxis {
-                    AxisMarks { value in
-                        AxisGridLine()
-                        AxisValueLabel {
-                            if let steps = value.as(Int.self) {
-                                Text(MonthCalendarView.abbreviated(steps))
-                            }
-                        }
-                    }
-                }
+                // No scale and no grid. The bars already carry the
+                // comparison — which month is taller than which — and the
+                // selected one states its own figure above it, so a column
+                // of 5k/10k/15k was a second way of saying the same thing
+                // through a lattice of lines. The dates stay: they are the
+                // one thing the bars cannot say themselves.
+                .chartYAxis(.hidden)
                 .chartXAxis {
                     switch unit {
                     case .week, .month:
                         AxisMarks(values: .stride(by: .month)) { _ in
-                            AxisGridLine()
                             AxisValueLabel(format: .dateTime.month(.abbreviated))
                         }
                     case .year:
                         AxisMarks(values: .stride(by: .year)) { _ in
-                            AxisGridLine()
                             AxisValueLabel(format: .dateTime.year())
                         }
                     }
