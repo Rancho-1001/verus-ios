@@ -194,9 +194,16 @@ struct ActivityView: View {
                         // The selected bar carries its own figure, so the
                         // thing you tapped says what it is without opening
                         // anything.
+                        //
+                        // The figure is the period's total while the bar's
+                        // height is its daily average. Deliberate: heights
+                        // have to be averages or a half-finished month would
+                        // read as a collapse beside full ones, but what you
+                        // want from a week you have singled out is what it
+                        // came to — 79k, not 12k a day.
                         .annotation(position: .top, alignment: .center, spacing: 4) {
                             if isSelected(bar) {
-                                Text(MonthCalendarView.abbreviated(bar.averageSteps))
+                                Text(MonthCalendarView.abbreviated(bar.totalSteps))
                                     .font(.system(size: 11, weight: .bold))
                                     .foregroundStyle(barColour(bar))
                                     .monospacedDigit()

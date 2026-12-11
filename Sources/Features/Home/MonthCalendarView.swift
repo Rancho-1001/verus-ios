@@ -158,6 +158,14 @@ struct MonthCalendarView: View {
     /// narrowest iPhone, and the exact count is available on the day's detail.
     static func abbreviated(_ steps: Int) -> String {
         if steps < 1_000 { return "\(steps)" }
+        // A year's total steps runs to seven figures. Without this tier it
+        // came out as "4575k", which is not an abbreviation of anything.
+        if steps >= 1_000_000 {
+            let millions = Double(steps) / 1_000_000
+            return millions < 10
+                ? String(format: "%.1fM", millions)
+                : String(format: "%.0fM", millions)
+        }
         let thousands = Double(steps) / 1_000
         return thousands < 10
             ? String(format: "%.1fk", thousands)
