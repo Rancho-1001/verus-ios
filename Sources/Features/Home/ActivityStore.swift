@@ -379,13 +379,12 @@ final class ActivityStore {
     /// when the unit is chosen rather than at launch.
     func load(for unit: PeriodUnit) async {
         let now = Date.now
-        let back: Int
-        switch unit {
-        case .week: back = -(unit.chartLength * 7)
-        case .month: back = -(unit.chartLength * 31)
-        case .year: back = -(unit.chartLength * 366)
-        }
-        guard var first = calendar.date(byAdding: .day, value: back, to: now) else { return }
+        // Enough to scroll through rather than enough to fill one screen:
+        // the chart shows every period recorded and the user pans back
+        // through them. Five years is the cap, because beyond that the read
+        // costs more than the scrolling is worth — and it stops at the
+        // first year Health has anything for anyway.
+        guard var first = calendar.date(byAdding: .year, value: -5, to: now) else { return }
         // Nothing exists before the first year Health has anything for, so
         // do not go asking for it.
         if let earliest = earliestDataYear,

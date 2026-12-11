@@ -12,12 +12,22 @@ struct ActivityView: View {
 
     @State private var unit: PeriodUnit = .week
     @State private var selectedPeriod: ActivityPeriod?
+    /// Which bar is picked out in the chart. Survives the sheet being
+    /// dismissed, so the chart still shows what you were looking at.
+    @State private var selectedStart: Date?
 
     private var calendar: Calendar { activity.calendar }
 
-    /// Twelve of whichever length is selected.
+    /// Every period recorded, in the selected length. The chart scrolls
+    /// rather than truncating: a quarter of weeks on screen, five years
+    /// behind it.
     private var bars: [ActivityPeriod] {
-        Array(activity.periods(unit).suffix(unit.chartLength))
+        activity.periods(unit)
+    }
+
+    private func isSelected(_ bar: ActivityPeriod) -> Bool {
+        guard let selectedStart else { return false }
+        return calendar.isDate(bar.start, inSameDayAs: selectedStart)
     }
 
     /// The period we are standing in — not merely the most recent one with
@@ -49,7 +59,12 @@ struct ActivityView: View {
             // more history than a quarter of weeks, and asking for a decade
             // up front would be the largest read in the app running at
             // launch for a screen nobody has opened.
-            .task(id: unit) { await activity.load(for: unit) }
+            .task(id: unit) {
+                await activity.load(for: unit)
+                // A chart with nothing picked out has nowhere for the eye to
+                // start, so the period we are standing in is selected.
+                selectedStart = activity.currentPeriod(unit)?.start ?? bars.last?.start
+            }
             .task { await activity.loadEarliestDate() }
             .sheet(item: $selectedPeriod) { period in
                 PeriodDetailSheet(period: period, activity: activity)
@@ -174,6 +189,17 @@ struct ActivityView: View {
                             y: .value("Steps per day", bar.averageSteps)
                         )
                         .cornerRadius(5)
+                        // The selected bar carries its own figure, so the
+                        // thing you tapped says what it is without opening
+                        // anything.
+                        .annotation(position: .top, alignment: .center, spacing: 4) {
+                            if isSelected(bar) {
+                                Text(MonthCalendarView.abbreviated(bar.averageSteps))
+                                    .font(.system(size: 11, weight: .bold))
+                                    .foregroundStyle(barColour(bar))
+                                    .monospacedDigit()
+                            }
+                        }
                         // The same three bands as the calendar, against the
                         // same step goal — which is also why the dashed goal
                         // rule is gone. A green bar already says the week
@@ -184,9 +210,16 @@ struct ActivityView: View {
                         // number over fewer days, and drawing it at full
                         // strength beside finished weeks invites reading it
                         // as a collapse rather than as a week in progress.
+                        // Three states, in one place so they cannot fight:
+                        // the selected bar is solid, the rest are held back
+                        // far enough that picking one out is instant, and a
+                        // period still running is fainter again — it is a
+                        // real number over fewer days, and at full strength
+                        // beside finished ones it reads as a collapse.
                         .foregroundStyle(
                             barColour(bar).opacity(
-                                bar.isFinished(calendar: calendar) ? 1 : 0.55
+                                isSelected(bar) ? 1
+                                    : (bar.isFinished(calendar: calendar) ? 0.4 : 0.25)
                             )
                         )
                     }
@@ -215,7 +248,13 @@ struct ActivityView: View {
                         }
                     }
                 }
-                .frame(height: 190)
+                // Scrolls through everything recorded, with a window of
+                // twelve bars — or eight years, which is usually all of
+                // them.
+                .chartScrollableAxes(.horizontal)
+                .chartXVisibleDomain(length: unit.visibleDomain)
+                .chartScrollPosition(initialX: initialScroll)
+                .frame(height: 260)
                 // Tapping a bar opens that week. Charts have no buttons, so
                 // the tap is caught over the plot area and turned back into
                 // a date through the proxy, then matched to the nearest week
@@ -237,13 +276,29 @@ struct ActivityView: View {
         }
     }
 
+    /// Where the chart starts: the latest bars, with the newest one whole
+    /// at the right-hand edge.
+    ///
+    /// Scrolling to exactly `last.start` puts that bar's leading edge at the
+    /// boundary, which clips the most recent — and most interesting — bar in
+    /// half. The window is shifted back by one bar's width so it lands
+    /// inside.
+    private var initialScroll: Date {
+        let last = bars.last?.start ?? .now
+        let barWidth = unit.visibleDomain / Double(unit.visibleBars)
+        return last.addingTimeInterval(-(unit.visibleDomain - barWidth))
+    }
+
     private func selectWeek(at location: CGPoint, proxy: ChartProxy, geometry: GeometryProxy) {
         guard let plotFrame = proxy.plotFrame else { return }
         let x = location.x - geometry[plotFrame].origin.x
         guard let tapped: Date = proxy.value(atX: x) else { return }
-        selectedPeriod = bars.min {
+        let nearest = bars.min {
             abs($0.start.timeIntervalSince(tapped)) < abs($1.start.timeIntervalSince(tapped))
         }
+        guard let nearest else { return }
+        selectedStart = nearest.start
+        selectedPeriod = nearest
     }
 
     private func barColour(_ bar: ActivityPeriod) -> Color {

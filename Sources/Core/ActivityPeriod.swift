@@ -22,10 +22,29 @@ enum PeriodUnit: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// How far back the chart looks. Twelve of each: a quarter of weeks, a
-    /// year of months, a decade of years — long enough to show a shape,
-    /// short enough that a bar stays wide enough to hit with a thumb.
-    var chartLength: Int { 12 }
+    /// How many bars are on screen at once. The chart holds every period
+    /// recorded and scrolls; this is only the width of the window.
+    ///
+    /// Twelve weeks is a quarter, twelve months a year, eight years as far
+    /// back as anyone has data — each wide enough that a bar can be hit
+    /// with a thumb rather than aimed at.
+    var visibleBars: Int {
+        switch self {
+        case .week, .month: 12
+        case .year: 8
+        }
+    }
+
+    /// The width of that window in seconds, which is what Swift Charts
+    /// wants for a date axis. Approximate on purpose — it decides how much
+    /// is on screen, not what anything means.
+    var visibleDomain: TimeInterval {
+        switch self {
+        case .week: Double(visibleBars) * 7 * 86_400
+        case .month: Double(visibleBars) * 30.5 * 86_400
+        case .year: Double(visibleBars) * 365.25 * 86_400
+        }
+    }
 }
 
 /// A stretch of days, summarised.
