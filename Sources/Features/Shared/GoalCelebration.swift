@@ -22,7 +22,13 @@ struct GoalCelebrationModifier: ViewModifier {
         content
             .overlay {
                 if isCelebrating {
-                    GoalCelebrationView(goal: activity.dailyStepGoal) {
+                    // The goal stands in when there is no reading to show,
+                    // which in practice is only the debug flag below: by
+                    // the time this appears for real, the count that set
+                    // it off is sitting in the store.
+                    GoalCelebrationView(
+                        steps: activity.today?.steps ?? activity.dailyStepGoal
+                    ) {
                         isCelebrating = false
                     }
                     .transition(.opacity)
@@ -97,7 +103,11 @@ extension View {
 
 /// The overlay itself: confetti behind, the badge in front.
 struct GoalCelebrationView: View {
-    let goal: Int
+    /// What you actually walked, not what you were aiming for. The badge
+    /// used to print the goal — so a day that finished on 17,323 steps was
+    /// congratulated with "15,000 steps today", quietly handing back the
+    /// 2,323 that made it worth celebrating.
+    let steps: Int
     let onFinish: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -146,7 +156,7 @@ struct GoalCelebrationView: View {
                 .font(.system(size: 54))
             Text("Step goal hit!")
                 .font(.system(size: 24, weight: .bold, design: .rounded))
-            Text("\(HomeView.grouped(goal)) steps today")
+            Text("\(HomeView.grouped(steps)) steps today")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
@@ -212,5 +222,5 @@ struct ConfettiPiece {
 }
 
 #Preview {
-    GoalCelebrationView(goal: 15_000) {}
+    GoalCelebrationView(steps: 17_323) {}
 }
