@@ -15,6 +15,8 @@ struct ActivityView: View {
     /// Which bar is picked out in the chart. Survives the sheet being
     /// dismissed, so the chart still shows what you were looking at.
     @State private var selectedStart: Date?
+    /// Where the chart was last tapped, before it is matched to a bar.
+    @State private var tappedX: Date?
 
     private var calendar: Calendar { activity.calendar }
 
@@ -252,23 +254,31 @@ struct ActivityView: View {
                 // twelve bars — or eight years, which is usually all of
                 // them.
                 .chartScrollableAxes(.horizontal)
-                .chartXVisibleDomain(length: unit.visibleDomain)
+                .chartXVisibleDomain(length: visibleDomain)
                 .chartScrollPosition(initialX: initialScroll)
                 .frame(height: 260)
-                // Tapping a bar opens that week. Charts have no buttons, so
-                // the tap is caught over the plot area and turned back into
-                // a date through the proxy, then matched to the nearest week
-                // — nearest rather than exact, because a thumb lands between
-                // bars as often as on one.
-                .chartOverlay { proxy in
-                    GeometryReader { geometry in
-                        Rectangle()
-                            .fill(.clear)
-                            .contentShape(.rect)
-                            .onTapGesture { location in
-                                selectWeek(at: location, proxy: proxy, geometry: geometry)
-                            }
-                    }
+                .onChange(of: tappedX) { _, value in
+                    guard let value, let bar = nearestBar(to: value) else { return }
+                    selectedStart = bar.start
+                    selectedPeriod = bar
+                }
+                // Selection through the chart's own API rather than a
+                // transparent rectangle laid over the plot. The rectangle
+                // caught taps correctly and ate every pan with them, so the
+                // chart could not scroll at all — a hand-rolled gesture
+                // sitting on top of a scroll view wins, silently.
+                //
+                // `chartXSelection` hands back the x value under a tap and
+                // leaves dragging to the scroll, which is the whole reason
+                // it exists.
+                .chartXSelection(value: $tappedX)
+                // Once the chart scrolls, its built-in selection gesture
+                // gives way to the pan and a tap does nothing at all. A tap
+                // gesture declared here is handed the proxy and cannot
+                // conflict with a drag, so both work.
+                .chartGesture { proxy in
+                    SpatialTapGesture()
+                        .onEnded { proxy.selectXValue(at: $0.location.x) }
                 }
                 .padding(14)
                 .background(Color.card, in: .rect(cornerRadius: 16))
@@ -285,20 +295,30 @@ struct ActivityView: View {
     /// inside.
     private var initialScroll: Date {
         let last = bars.last?.start ?? .now
-        let barWidth = unit.visibleDomain / Double(unit.visibleBars)
-        return last.addingTimeInterval(-(unit.visibleDomain - barWidth))
+        return last.addingTimeInterval(-(visibleDomain - barWidth))
     }
 
-    private func selectWeek(at location: CGPoint, proxy: ChartProxy, geometry: GeometryProxy) {
-        guard let plotFrame = proxy.plotFrame else { return }
-        let x = location.x - geometry[plotFrame].origin.x
-        guard let tapped: Date = proxy.value(atX: x) else { return }
-        let nearest = bars.min {
-            abs($0.start.timeIntervalSince(tapped)) < abs($1.start.timeIntervalSince(tapped))
+    private var barWidth: TimeInterval {
+        unit.visibleDomain / Double(unit.visibleBars)
+    }
+
+    /// The window never opens wider than the data itself. A year chart holds
+    /// eight bars, but somebody with three years of Health behind them has
+    /// three — and a window that still measures eight draws them crowded to
+    /// the left with five bars of blank chart beside them.
+    private var visibleDomain: TimeInterval {
+        guard let first = bars.first?.start, let last = bars.last?.start else {
+            return unit.visibleDomain
         }
-        guard let nearest else { return }
-        selectedStart = nearest.start
-        selectedPeriod = nearest
+        return min(unit.visibleDomain, last.timeIntervalSince(first) + barWidth)
+    }
+
+    /// Nearest rather than exact: a thumb lands between bars as often as
+    /// on one, and the x value comes back as a point on the axis.
+    private func nearestBar(to date: Date) -> ActivityPeriod? {
+        bars.min {
+            abs($0.start.timeIntervalSince(date)) < abs($1.start.timeIntervalSince(date))
+        }
     }
 
     private func barColour(_ bar: ActivityPeriod) -> Color {
