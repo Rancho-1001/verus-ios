@@ -8,9 +8,14 @@ import UIKit
 /// of the concept asks for this to be designed before launch rather than
 /// patched after it.
 ///
-/// **The photographs never leave the device.** They are written inside the
-/// app's own container, not to the shared photo library and not to any
-/// server. There is no upload path in this file to go wrong later.
+/// **Verus never sends the photographs anywhere.** They are written inside
+/// the app's own container, not to the shared photo library and not to any
+/// server. There is no upload path in this file to go wrong later. A
+/// photograph leaves only when the user takes it out themselves, through the
+/// share sheet or a copy into their own photo library — see `PhotoExport`.
+/// The distinction matters: pictures somebody took of their own body should
+/// move only on their say-so, and should still be theirs to keep if they
+/// ever stop using this app.
 ///
 /// **They are encrypted while the phone is locked.** Each file is written with
 /// `.completeFileProtection`, so the bytes are unreadable until the device is
@@ -203,12 +208,29 @@ final class ProgressStore {
         save()
     }
 
-    private static func downscaled(_ image: UIImage, maxDimension: CGFloat) -> UIImage {
-        let longest = max(image.size.width, image.size.height)
+    /// Shrinks a photograph so the longest edge is `maxDimension` *pixels*.
+    ///
+    /// The renderer's scale is pinned to 1 on purpose. Left to itself it
+    /// takes the screen's — three on every current iPhone — so asking for
+    /// 1600 handed back a 4800-pixel image: nine times the pixels and, in
+    /// practice, a 4.8 MB file where half a megabyte was meant. It was
+    /// invisible because the picture looked right; the only thing wrong was
+    /// how much of the phone it quietly ate, which is exactly the kind of
+    /// bug that only shows up once somebody has fifty of them.
+    static func downscaled(_ image: UIImage, maxDimension: CGFloat) -> UIImage {
+        let pixels = CGSize(
+            width: image.size.width * image.scale,
+            height: image.size.height * image.scale
+        )
+        let longest = max(pixels.width, pixels.height)
         guard longest > maxDimension else { return image }
-        let scale = maxDimension / longest
-        let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
-        return UIGraphicsImageRenderer(size: size).image { _ in
+        let ratio = maxDimension / longest
+        let size = CGSize(width: pixels.width * ratio, height: pixels.height * ratio)
+
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = 1
+        format.opaque = true
+        return UIGraphicsImageRenderer(size: size, format: format).image { _ in
             image.draw(in: CGRect(origin: .zero, size: size))
         }
     }

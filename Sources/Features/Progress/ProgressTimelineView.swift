@@ -149,7 +149,7 @@ struct ProgressTimelineView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
-                    Text("Photos stay on this phone. They are not uploaded anywhere, and they are encrypted while it is locked.")
+                    Text("Photos stay on this phone. Verus uploads them nowhere, and they are encrypted while it is locked. Saving or sharing one is yours to do.")
                         .font(.caption)
                         .foregroundStyle(.tertiary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -302,6 +302,16 @@ private struct PhotoDetailSheet: View {
     @Bindable var progress: ProgressStore
     @Environment(\.dismiss) private var dismiss
     @State private var confirmingDelete = false
+    @State private var sharing: ShareableFile?
+    @State private var note: String?
+    @State private var isSaving = false
+
+    /// A file on its way to the share sheet. `URL` is not `Identifiable`, and
+    /// `.sheet(item:)` wants something that is.
+    private struct ShareableFile: Identifiable, Equatable {
+        let id = UUID()
+        let url: URL
+    }
 
     var body: some View {
         NavigationStack {
@@ -313,15 +323,63 @@ private struct PhotoDetailSheet: View {
                         .aspectRatio(contentMode: .fit)
                 }
             }
+            .overlay(alignment: .bottom) { noteBanner }
             .navigationTitle(photo.date.formatted(.dateTime.day().month(.wide).year()))
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(.visible, for: .navigationBar)
+            // Dark whatever the rest of the app is set to, because this
+            // screen is black whatever the rest of the app is set to. In
+            // light appearance the date was being drawn in the light theme's
+            // near-black on top of that — there, legibly, and invisible. The
+            // buttons were fine only because iOS gives those their own
+            // treatment; a plain title gets none.
+            .preferredColorScheme(.dark)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Done") { dismiss() }
                 }
-                ToolbarItem(placement: .destructiveAction) {
-                    Button("Delete", role: .destructive) { confirmingDelete = true }
+                // Share on its own rather than inside the menu: it is the one
+                // of these somebody came here to do, and the sheet it opens
+                // can save to Photos, AirDrop, message or mail the picture
+                // without Verus needing a button for each.
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        share()
+                    } label: {
+                        Image(systemName: "square.and.arrow.up")
+                    }
+                    .accessibilityLabel("Share this photo")
+                    .disabled(fileURL == nil)
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    Menu {
+                        Button {
+                            Task { await saveToPhotos() }
+                        } label: {
+                            Label("Save to Photos", systemImage: "square.and.arrow.down")
+                        }
+                        .disabled(fileURL == nil || isSaving)
+
+                        Divider()
+
+                        Button(role: .destructive) {
+                            confirmingDelete = true
+                        } label: {
+                            Label("Delete photo", systemImage: "trash")
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                    .accessibilityLabel("More")
+                }
+            }
+            .sheet(item: $sharing) { file in
+                ShareSheet(items: [file.url])
+            }
+            // The readable copy exists only for as long as the sheet is open.
+            .onChange(of: sharing) { previous, current in
+                if current == nil, let previous {
+                    PhotoExport.discard(previous.url)
                 }
             }
             .confirmationDialog(
@@ -334,8 +392,68 @@ private struct PhotoDetailSheet: View {
                     dismiss()
                 }
             } message: {
-                Text("The image file is removed from this phone. This cannot be undone.")
+                Text("The image file is removed from this phone. This cannot be undone. A copy you have already saved or shared is not affected.")
             }
+        }
+    }
+
+    private var fileURL: URL? {
+        guard let url = progress.url(for: photo),
+              FileManager.default.fileExists(atPath: url.path)
+        else { return nil }
+        return url
+    }
+
+    // MARK: - Leaving the app
+
+    private func share() {
+        guard let source = fileURL else { return }
+        let name = PhotoExport.name(for: photo.date, calendar: progress.calendar)
+        guard let copy = try? PhotoExport.temporaryCopy(of: source, named: name) else {
+            show("Could not prepare that photo to share.")
+            return
+        }
+        sharing = ShareableFile(url: copy)
+    }
+
+    private func saveToPhotos() async {
+        guard let source = fileURL, !isSaving else { return }
+        isSaving = true
+        defer { isSaving = false }
+        switch await PhotoExport.saveToLibrary(fileAt: source, date: photo.date) {
+        case .saved:
+            show("Saved to Photos")
+        case .denied:
+            show("Verus needs permission to add photos. Settings › Verus › Photos.")
+        case .failed(let reason):
+            show(reason)
+        }
+    }
+
+    /// A line at the bottom that takes itself away again.
+    ///
+    /// An alert for a save that worked is a dialog somebody has to dismiss to
+    /// carry on looking at their own photograph.
+    private func show(_ message: String) {
+        note = message
+        Task {
+            try? await Task.sleep(for: .seconds(2.6))
+            if note == message { note = nil }
+        }
+    }
+
+    @ViewBuilder
+    private var noteBanner: some View {
+        if let note {
+            Text(note)
+                .font(.subheadline.weight(.medium))
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 11)
+                .background(.ultraThinMaterial, in: .capsule)
+                .padding(.horizontal, 30)
+                .padding(.bottom, 44)
+                .transition(.opacity)
         }
     }
 }
