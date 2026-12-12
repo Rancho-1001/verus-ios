@@ -248,13 +248,13 @@ struct HomeView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 12)
         .padding(.horizontal, 13)
-        .background {
-            RoundedRectangle(cornerRadius: 14)
-                .fill(Color.card)
-                .overlay {
-                    RoundedRectangle(cornerRadius: 14).fill(colour.opacity(0.15))
-                }
-        }
+        // The same plain card as everything else on this screen. Each tile
+        // used to be washed in its own colour at fifteen percent, which
+        // left three differently tinted cards in a row and made the number
+        // inside each one harder to read than it needed to be. The colour
+        // is still there where it carries the meaning: the number itself
+        // and the rule underneath it.
+        .background(Color.card, in: .rect(cornerRadius: 14))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
             "\(metric.title), \(value(for: metric)), \(caption(for: metric))"
