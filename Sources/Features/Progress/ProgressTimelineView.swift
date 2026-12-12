@@ -52,7 +52,11 @@ struct ProgressTimelineView: View {
             .sheet(isPresented: $isAddingMeasurement) {
                 MeasurementEntrySheet(progress: progress)
             }
-            .sheet(item: $zoomed) { photo in
+            // Full screen rather than a card. A card leaves a strip of the
+            // screen behind it showing through at the top, which is the one
+            // thing you do not want when the whole point of a tap is to get
+            // everything except the photograph out of the way.
+            .fullScreenCover(item: $zoomed) { photo in
                 // The whole timeline, not just the one tapped, so the viewer
                 // can be swiped through. `allPhotos` is in the same order the
                 // grid draws them in.
@@ -444,6 +448,14 @@ private struct PhotoDetailSheet: View {
     @State private var note: String?
     @State private var isSaving = false
 
+    /// Whether the bar across the top is out of the way.
+    ///
+    /// A tap on the picture puts it away and a second tap brings it back,
+    /// the way every photo viewer on the phone behaves. It is worth having
+    /// here because a progress photo is a picture of a body, and the bar sits
+    /// across the top of one.
+    @State private var chromeHidden = false
+
     /// What each page draws. Never more than three entries — see
     /// `PhotoViewer.window`.
     @State private var shown: [ProgressPhoto.ID: UIImage] = [:]
@@ -484,13 +496,31 @@ private struct PhotoDetailSheet: View {
             // less space and stays readable at any length.
             .tabViewStyle(.page(indexDisplayMode: .never))
             .ignoresSafeArea()
+            // Pull down to leave. A card sheet gave this for free; a
+            // full-screen cover does not, and without it the only way out
+            // with the bar hidden is to tap it back first.
+            //
+            // `simultaneousGesture` so it runs alongside the pager rather
+            // than in place of it, and the guard on which way the finger
+            // went so a swipe between photographs is never read as one.
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 24)
+                    .onEnded { drag in
+                        let down = drag.translation.height
+                        guard down > 110, down > abs(drag.translation.width) * 1.5
+                        else { return }
+                        dismiss()
+                    }
+            )
             // Keyed on the current photograph: every swipe cancels the load
             // in flight and starts the one for where you actually landed, so
             // flicking through ten pages reads one file, not ten.
             .task(id: currentID) { await loadWindow() }
             .overlay(alignment: .bottom) { noteBanner }
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar(chromeHidden ? .hidden : .visible, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
+            .statusBarHidden(chromeHidden)
             // Dark whatever the rest of the app is set to, because this
             // screen is black whatever the rest of the app is set to. In
             // light appearance the date was being drawn in the light theme's
@@ -599,6 +629,15 @@ private struct PhotoDetailSheet: View {
             }
         }
         .ignoresSafeArea()
+        // The whole page, not just the picture: a tap on the black beside a
+        // portrait photograph is still a tap on the photograph as far as
+        // anyone holding the phone is concerned.
+        .contentShape(.rect)
+        .onTapGesture {
+            withAnimation(.easeInOut(duration: 0.22)) { chromeHidden.toggle() }
+        }
+        .accessibilityAddTraits(.isImage)
+        .accessibilityHint(chromeHidden ? "Shows the controls" : "Hides the controls")
     }
 
     /// Reads the photographs around the current one, and lets the rest go.
