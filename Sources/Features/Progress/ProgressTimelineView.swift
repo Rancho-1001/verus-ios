@@ -27,6 +27,13 @@ struct ProgressTimelineView: View {
         progress.timeline(trend: weight.trend)
     }
 
+    /// Every photograph on the timeline, in the order the grids read them:
+    /// left to right across a day, then down through the days. The viewer
+    /// swipes along this, so a swipe goes the same way as a scroll.
+    private var allPhotos: [ProgressPhoto] {
+        moments.flatMap(\.photos)
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -46,7 +53,10 @@ struct ProgressTimelineView: View {
                 MeasurementEntrySheet(progress: progress)
             }
             .sheet(item: $zoomed) { photo in
-                PhotoDetailSheet(photo: photo, progress: progress)
+                // The whole timeline, not just the one tapped, so the viewer
+                // can be swiped through. `allPhotos` is in the same order the
+                // grid draws them in.
+                PhotoDetailSheet(photos: allPhotos, start: photo, progress: progress)
             }
             .fullScreenCover(isPresented: $isTakingPhoto) {
                 CameraCapture { image in
@@ -410,15 +420,42 @@ private struct MeasurementEntrySheet: View {
 
 // MARK: - Photo detail
 
+/// One photograph, full size, with the rest of the timeline a swipe away.
+///
+/// It is given the whole timeline rather than the one photograph that was
+/// tapped. Opening a picture and finding it is a dead end — Done, scroll,
+/// tap, Done, scroll, tap — was the thing wrong with this screen; comparing
+/// two photographs is most of why anybody takes them.
+///
+/// The order is the order the grid reads in: left to right, down the days.
+/// So a swipe forwards goes down the timeline, which is backwards in time,
+/// and matches the direction the screen behind it scrolls.
 private struct PhotoDetailSheet: View {
-    let photo: ProgressPhoto
     @Bindable var progress: ProgressStore
     @Environment(\.dismiss) private var dismiss
+
+    /// Held in state rather than read from the store, so a deletion can take
+    /// one out from under the pager without the pager losing its place.
+    @State private var photos: [ProgressPhoto]
+    @State private var currentID: ProgressPhoto.ID
+
     @State private var confirmingDelete = false
     @State private var sharing: ShareableFile?
     @State private var note: String?
     @State private var isSaving = false
-    @State private var fullSize: UIImage?
+
+    /// What each page draws. Never more than three entries — see
+    /// `PhotoViewer.window`.
+    @State private var shown: [ProgressPhoto.ID: UIImage] = [:]
+    /// Which of `shown` are the stored photograph rather than its thumbnail,
+    /// so shifting the window does not re-read a file it already has.
+    @State private var fullSized: Set<ProgressPhoto.ID> = []
+
+    init(photos: [ProgressPhoto], start: ProgressPhoto, progress: ProgressStore) {
+        self.progress = progress
+        _photos = State(initialValue: photos)
+        _currentID = State(initialValue: start.id)
+    }
 
     /// A file on its way to the share sheet. `URL` is not `Identifiable`, and
     /// `.sheet(item:)` wants something that is.
@@ -427,24 +464,31 @@ private struct PhotoDetailSheet: View {
         let url: URL
     }
 
+    private var current: ProgressPhoto? {
+        photos.first { $0.id == currentID }
+    }
+
+    private var currentIndex: Int? {
+        photos.firstIndex { $0.id == currentID }
+    }
+
     var body: some View {
         NavigationStack {
-            ZStack {
-                Color.black.ignoresSafeArea()
-                if let fullSize {
-                    Image(uiImage: fullSize)
-                        .resizable()
-                        .aspectRatio(contentMode: .fit)
-                } else {
-                    ProgressView().tint(.white)
+            TabView(selection: $currentID) {
+                ForEach(photos) { photo in
+                    page(photo).tag(photo.id)
                 }
             }
-            // Read once, here, rather than inside `body` where it would be
-            // read from disk again on every redraw — and the toolbar alone
-            // causes several.
-            .task { fullSize = progress.image(for: photo) }
+            // Dots would sit under a hundred photographs and tell you
+            // nothing; the count in the title bar says the same thing in
+            // less space and stays readable at any length.
+            .tabViewStyle(.page(indexDisplayMode: .never))
+            .ignoresSafeArea()
+            // Keyed on the current photograph: every swipe cancels the load
+            // in flight and starts the one for where you actually landed, so
+            // flicking through ten pages reads one file, not ten.
+            .task(id: currentID) { await loadWindow() }
             .overlay(alignment: .bottom) { noteBanner }
-            .navigationTitle(photo.date.formatted(.dateTime.day().month(.wide).year()))
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(.visible, for: .navigationBar)
             // Dark whatever the rest of the app is set to, because this
@@ -458,6 +502,7 @@ private struct PhotoDetailSheet: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Done") { dismiss() }
                 }
+                ToolbarItem(placement: .principal) { title }
                 // Share on its own rather than inside the menu: it is the one
                 // of these somebody came here to do, and the sheet it opens
                 // can save to Photos, AirDrop, message or mail the picture
@@ -507,28 +552,116 @@ private struct PhotoDetailSheet: View {
                 isPresented: $confirmingDelete,
                 titleVisibility: .visible
             ) {
-                Button("Delete photo", role: .destructive) {
-                    progress.delete(photo)
-                    dismiss()
-                }
+                Button("Delete photo", role: .destructive) { deleteCurrent() }
             } message: {
                 Text("The image file is removed from this phone. This cannot be undone. A copy you have already saved or shared is not affected.")
             }
         }
     }
 
+    // MARK: - Pages
+
+    /// The date, and where you are if there is anywhere else to be.
+    ///
+    /// The count is the only thing on screen that says a swipe will do
+    /// anything, now that the page dots are off.
+    @ViewBuilder
+    private var title: some View {
+        VStack(spacing: 1) {
+            Text((current ?? photos.first)?.date ?? .now,
+                 format: .dateTime.day().month(.wide).year())
+                .font(.subheadline.weight(.semibold))
+            if photos.count > 1, let currentIndex {
+                Text("\(currentIndex + 1) of \(photos.count)")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+        }
+    }
+
+    /// One page.
+    ///
+    /// Draws whatever `shown` has for this photograph: the stored image once
+    /// it is read, its thumbnail in the meantime, and nothing at all for
+    /// pages outside the window. A page outside the window is one you cannot
+    /// see without first swiping to its neighbour, and swiping moves the
+    /// window — so in practice the empty case shows up only on a hard flick.
+    private func page(_ photo: ProgressPhoto) -> some View {
+        ZStack {
+            Color.black
+            if let image = shown[photo.id] {
+                Image(uiImage: image)
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+            } else {
+                ProgressView().tint(.white)
+            }
+        }
+        .ignoresSafeArea()
+    }
+
+    /// Reads the photographs around the current one, and lets the rest go.
+    ///
+    /// Thumbnails first, for all three, because they are already in memory
+    /// and put a picture on the adjacent pages immediately. Then the stored
+    /// files, current first, with a yield between each so a swipe animates
+    /// while they are being read.
+    private func loadWindow() async {
+        guard let currentIndex else { return }
+        let window = PhotoViewer
+            .window(around: currentIndex, count: photos.count)
+            .map { photos[$0] }
+        let keep = Set(window.map(\.id))
+
+        // Prune first, so three images is the ceiling however far you swipe.
+        shown = shown.filter { keep.contains($0.key) }
+        fullSized.formIntersection(keep)
+
+        for photo in window where shown[photo.id] == nil {
+            shown[photo.id] = progress.thumbnail(for: photo)
+        }
+
+        for photo in window where !fullSized.contains(photo.id) {
+            await Task.yield()
+            if Task.isCancelled { return }
+            guard let image = progress.image(for: photo) else { continue }
+            shown[photo.id] = image
+            fullSized.insert(photo.id)
+        }
+    }
+
     private var fileURL: URL? {
-        guard let url = progress.url(for: photo),
+        guard let current,
+              let url = progress.url(for: current),
               FileManager.default.fileExists(atPath: url.path)
         else { return nil }
         return url
     }
 
+    // MARK: - Deleting
+
+    /// Takes the photograph out of the store and out of the pager, and lands
+    /// on whatever is now in its place.
+    private func deleteCurrent() {
+        guard let current, let currentIndex else { return }
+        progress.delete(current)
+        shown[current.id] = nil
+        fullSized.remove(current.id)
+        let next = PhotoViewer.indexAfterDeleting(currentIndex, count: photos.count)
+        photos.remove(at: currentIndex)
+        guard let next else {
+            dismiss()
+            return
+        }
+        currentID = photos[next].id
+    }
+
     // MARK: - Leaving the app
 
     private func share() {
-        guard let source = fileURL else { return }
-        let name = PhotoExport.name(for: photo.date, calendar: progress.calendar)
+        guard let current, let source = fileURL else { return }
+        let name = PhotoExport.name(for: current.date, calendar: progress.calendar)
         guard let copy = try? PhotoExport.temporaryCopy(of: source, named: name) else {
             show("Could not prepare that photo to share.")
             return
@@ -537,10 +670,10 @@ private struct PhotoDetailSheet: View {
     }
 
     private func saveToPhotos() async {
-        guard let source = fileURL, !isSaving else { return }
+        guard let current, let source = fileURL, !isSaving else { return }
         isSaving = true
         defer { isSaving = false }
-        switch await PhotoExport.saveToLibrary(fileAt: source, date: photo.date) {
+        switch await PhotoExport.saveToLibrary(fileAt: source, date: current.date) {
         case .saved:
             show("Saved to Photos")
         case .denied:
