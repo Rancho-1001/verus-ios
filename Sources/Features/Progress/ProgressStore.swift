@@ -40,6 +40,8 @@ final class ProgressStore {
     }()
 
     private let root: URL?
+    /// Small copies for the timeline, keyed by file name. Not the stored
+    /// photographs themselves — see `thumbnail(for:)`.
     private var thumbnails: [String: UIImage] = [:]
     private let health: HealthKitService?
 
@@ -182,20 +184,48 @@ final class ProgressStore {
 
         photos.append(photo)
         photos.sort { $0.date < $1.date }
-        thumbnails[photo.filename] = scaled
+        thumbnails[photo.filename] = Self.downscaled(
+            scaled, maxDimension: Self.thumbnailDimension
+        )
         save()
         lastError = nil
         return photo
     }
 
-    func image(for photo: ProgressPhoto) -> UIImage? {
+    /// The longest edge of a cached thumbnail.
+    ///
+    /// The timeline draws a day's photographs about a hundred points wide,
+    /// which is a little over three hundred pixels on a current iPhone, so
+    /// 400 is sharp there with room to spare.
+    private static let thumbnailDimension: CGFloat = 400
+
+    /// A small copy, for drawing the timeline.
+    ///
+    /// Kept apart from `image(for:)` because the two want opposite things. A
+    /// stored photograph decodes to about seven megabytes in memory however
+    /// few bytes it is on disk, and the timeline can now have thirty of them
+    /// on screen in a single day's card — two hundred megabytes of pictures
+    /// a hundred points wide. These are about four hundred kilobytes each.
+    func thumbnail(for photo: ProgressPhoto) -> UIImage? {
         if let cached = thumbnails[photo.filename] { return cached }
+        guard let full = image(for: photo) else { return nil }
+        let small = Self.downscaled(full, maxDimension: Self.thumbnailDimension)
+        thumbnails[photo.filename] = small
+        return small
+    }
+
+    /// The photograph at full stored size, read fresh each time.
+    ///
+    /// Deliberately not cached: the only thing that asks for one is the
+    /// full-screen viewer, which shows a single photograph at a time, and
+    /// holding every one somebody has tapped through is how a photo app
+    /// gets itself killed for using too much memory. Reading half a
+    /// megabyte back off the disk is not worth avoiding.
+    func image(for photo: ProgressPhoto) -> UIImage? {
         guard let url = url(for: photo),
-              let data = try? Data(contentsOf: url),
-              let image = UIImage(data: data)
+              let data = try? Data(contentsOf: url)
         else { return nil }
-        thumbnails[photo.filename] = image
-        return image
+        return UIImage(data: data)
     }
 
     /// Removes the record *and* the file behind it.

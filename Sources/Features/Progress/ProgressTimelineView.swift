@@ -15,9 +15,13 @@ struct ProgressTimelineView: View {
     @Bindable var progress: ProgressStore
     @Bindable var weight: WeightStore
 
-    @State private var pickerItem: PhotosPickerItem?
+    @State private var pickerItems: [PhotosPickerItem] = []
     @State private var isAddingMeasurement = false
+    @State private var isTakingPhoto = false
     @State private var zoomed: ProgressPhoto?
+    /// How far through a batch of chosen photographs we are, or `nil`.
+    @State private var importing: (done: Int, total: Int)?
+    @State private var note: String?
 
     private var moments: [ProgressMoment] {
         progress.timeline(trend: weight.trend)
@@ -44,50 +48,116 @@ struct ProgressTimelineView: View {
             .sheet(item: $zoomed) { photo in
                 PhotoDetailSheet(photo: photo, progress: progress)
             }
-            .onChange(of: pickerItem) { _, item in
-                guard let item else { return }
-                Task { await load(item) }
+            .fullScreenCover(isPresented: $isTakingPhoto) {
+                CameraCapture { image in
+                    progress.addPhoto(image)
+                }
+                .ignoresSafeArea()
+            }
+            .onChange(of: pickerItems) { _, items in
+                guard !items.isEmpty else { return }
+                Task { await load(items) }
             }
         }
     }
 
-    private func load(_ item: PhotosPickerItem) async {
-        defer { pickerItem = nil }
-        guard let data = try? await item.loadTransferable(type: Data.self),
-              let image = UIImage(data: data)
-        else { return }
-        // Dated now rather than from the photograph's own metadata: a picture
-        // chosen from the library may be months old, and silently backdating
-        // it would move a card down the timeline for reasons the user cannot
-        // see. The date is editable on the card instead.
-        progress.addPhoto(image)
+    /// Reads the chosen photographs in, one at a time.
+    ///
+    /// One at a time rather than all at once on purpose: each one is
+    /// downscaled and JPEG-encoded, and doing twenty of those in a single
+    /// pass holds the main actor long enough to freeze the screen. Between
+    /// each the count goes up, so a long import looks like it is working
+    /// rather than like it has hung.
+    private func load(_ items: [PhotosPickerItem]) async {
+        defer {
+            pickerItems = []
+            importing = nil
+        }
+        var added = 0
+        for (index, item) in items.enumerated() {
+            importing = (done: index, total: items.count)
+            await Task.yield()
+            guard let data = try? await item.loadTransferable(type: Data.self),
+                  let image = UIImage(data: data)
+            else { continue }
+            // Dated now rather than from the photograph's own metadata: a
+            // picture chosen from the library may be months old, and
+            // silently backdating it would move a card down the timeline
+            // for reasons the user cannot see.
+            if progress.addPhoto(image) != nil { added += 1 }
+        }
+        if added < items.count {
+            let missed = items.count - added
+            note = missed == 1
+                ? "One photo could not be read."
+                : "\(missed) photos could not be read."
+        } else {
+            note = nil
+        }
     }
 
     // MARK: - Actions
 
     private var actions: some View {
-        HStack(spacing: 10) {
-            PhotosPicker(selection: $pickerItem, matching: .images, photoLibrary: .shared()) {
-                Label("Add photo", systemImage: "camera")
-                    .font(.subheadline.weight(.medium))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 13)
-                    .background(Color.card, in: .rect(cornerRadius: 14))
-            }
-            .buttonStyle(.plain)
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 9) {
+                // Taking one now and choosing ones already taken are
+                // different enough to be different buttons. Folding them
+                // into a single menu would put the most common thing on
+                // this screen two taps away.
+                Button {
+                    isTakingPhoto = true
+                } label: {
+                    ActionLabel(title: "Camera", symbol: "camera")
+                }
+                .buttonStyle(.plain)
+                .disabled(!CameraCapture.isAvailable)
+                .opacity(CameraCapture.isAvailable ? 1 : 0.4)
+                .accessibilityHint("Takes a progress photo now")
 
-            Button {
-                isAddingMeasurement = true
-            } label: {
-                Label("Measure", systemImage: "ruler")
-                    .font(.subheadline.weight(.medium))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 13)
-                    .background(Color.card, in: .rect(cornerRadius: 14))
+                PhotosPicker(
+                    selection: $pickerItems,
+                    // No ceiling: somebody arriving with a year of photos
+                    // already on their phone should be able to bring all of
+                    // them in one go rather than twenty at a time.
+                    maxSelectionCount: nil,
+                    selectionBehavior: .ordered,
+                    matching: .images,
+                    photoLibrary: .shared()
+                ) {
+                    ActionLabel(title: "Photos", symbol: "photo.on.rectangle")
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Chooses one or more photos from your library")
+
+                Button {
+                    isAddingMeasurement = true
+                } label: {
+                    ActionLabel(title: "Measure", symbol: "ruler")
+                }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
+
+            if let importing {
+                HStack(spacing: 7) {
+                    ProgressView().controlSize(.small)
+                    Text("Adding photo \(importing.done + 1) of \(importing.total)…")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
+            } else if let note {
+                Text(note)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else if !CameraCapture.isAvailable {
+                Text("This device has no camera.")
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+            }
         }
     }
+
 
     // MARK: - Measurements
 
@@ -191,17 +261,20 @@ struct ProgressTimelineView: View {
             }
 
             if !moment.photos.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(moment.photos) { photo in
-                            Button { zoomed = photo } label: {
-                                thumbnail(photo)
-                            }
-                            .buttonStyle(.plain)
+                // A grid rather than a row that scrolls sideways. A day's
+                // photographs are meant to be compared with each other, and
+                // two of three being off the edge of the card is the one
+                // layout that stops you doing that. Scrolling is now all in
+                // one direction: down, through the days.
+                LazyVGrid(columns: Self.photoColumns, spacing: 8) {
+                    ForEach(moment.photos) { photo in
+                        Button { zoomed = photo } label: {
+                            thumbnail(photo)
                         }
+                        .buttonStyle(.plain)
                     }
-                    .padding(.horizontal, 14)
                 }
+                .padding(.horizontal, 14)
                 .padding(.bottom, 12)
             }
 
@@ -226,22 +299,62 @@ struct ProgressTimelineView: View {
         .background(Color.card, in: .rect(cornerRadius: 16))
     }
 
-    @ViewBuilder
+    /// Three across. Wider than that and a progress photo is too small to
+    /// read; narrower and a week of them needs scrolling of its own.
+    private static let photoColumns = [GridItem](
+        repeating: GridItem(.flexible(), spacing: 8), count: 3
+    )
+
+    /// One photograph in the grid.
+    ///
+    /// Sized by the cell it lands in rather than by a fixed width, so three
+    /// of them fit whatever the phone, and held to the same three-by-four
+    /// shape whichever way the picture was taken — a grid of mixed portrait
+    /// and landscape tiles is a jumble, and the point here is comparison.
     private func thumbnail(_ photo: ProgressPhoto) -> some View {
-        if let image = progress.image(for: photo) {
-            Image(uiImage: image)
-                .resizable()
-                .aspectRatio(contentMode: .fill)
-                .frame(width: 132, height: 176)
-                .clipShape(.rect(cornerRadius: 11))
-        } else {
-            RoundedRectangle(cornerRadius: 11)
-                .fill(.quaternary)
-                .frame(width: 132, height: 176)
-                .overlay {
-                    Image(systemName: "photo").foregroundStyle(.tertiary)
+        Color.clear
+            .aspectRatio(3.0 / 4.0, contentMode: .fit)
+            .overlay {
+                if let image = progress.thumbnail(for: photo) {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFill()
+                } else {
+                    Rectangle()
+                        .fill(.quaternary)
+                        .overlay {
+                            Image(systemName: "photo").foregroundStyle(.tertiary)
+                        }
                 }
+            }
+            .clipShape(.rect(cornerRadius: 11))
+    }
+}
+
+/// One of the three buttons above the timeline.
+///
+/// Icon over label rather than beside it, so three of them fit across a
+/// phone without the words being shrunk to fit or cut off.
+///
+/// A view of its own rather than a method on `ProgressTimelineView`, because
+/// `PhotosPicker` builds its label outside the main actor and a method on a
+/// `View` cannot be called from there.
+private struct ActionLabel: View {
+    let title: String
+    let symbol: String
+
+    var body: some View {
+        VStack(spacing: 4) {
+            Image(systemName: symbol)
+                .font(.system(size: 17, weight: .medium))
+            Text(title)
+                .font(.caption.weight(.medium))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
         }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 12)
+        .background(Color.card, in: .rect(cornerRadius: 14))
     }
 }
 
@@ -305,6 +418,7 @@ private struct PhotoDetailSheet: View {
     @State private var sharing: ShareableFile?
     @State private var note: String?
     @State private var isSaving = false
+    @State private var fullSize: UIImage?
 
     /// A file on its way to the share sheet. `URL` is not `Identifiable`, and
     /// `.sheet(item:)` wants something that is.
@@ -317,12 +431,18 @@ private struct PhotoDetailSheet: View {
         NavigationStack {
             ZStack {
                 Color.black.ignoresSafeArea()
-                if let image = progress.image(for: photo) {
-                    Image(uiImage: image)
+                if let fullSize {
+                    Image(uiImage: fullSize)
                         .resizable()
                         .aspectRatio(contentMode: .fit)
+                } else {
+                    ProgressView().tint(.white)
                 }
             }
+            // Read once, here, rather than inside `body` where it would be
+            // read from disk again on every redraw — and the toolbar alone
+            // causes several.
+            .task { fullSize = progress.image(for: photo) }
             .overlay(alignment: .bottom) { noteBanner }
             .navigationTitle(photo.date.formatted(.dateTime.day().month(.wide).year()))
             .navigationBarTitleDisplayMode(.inline)
